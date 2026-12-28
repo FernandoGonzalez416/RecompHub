@@ -78,7 +78,7 @@ export function SettingsModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Ajustes de RecompHub"
+      aria-label="RecompHub Settings"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -88,7 +88,7 @@ export function SettingsModal({
           type="button"
           className="modal-close"
           onClick={onClose}
-          aria-label="Cerrar"
+          aria-label="Close"
         >
           <X size={18} />
         </button>
@@ -96,7 +96,7 @@ export function SettingsModal({
         <div className="modal-body">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingRight: 36 }}>
             <h2 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: "1.45rem" }}>
-              Ajustes
+              Settings
             </h2>
             {storageInfo && (
               <button
@@ -107,16 +107,16 @@ export function SettingsModal({
                 title={storageInfo.dataDir}
               >
                 <Package size={12} />
-                {storageInfo.isPortable ? "Modo portable" : "Modo instalado"}
+                {storageInfo.isPortable ? "Portable mode" : "Installed mode"}
                 <FolderOpen size={11} />
               </button>
             )}
           </div>
 
           <div className="field">
-            <label>Carpetas de ports o juegos sueltos (puedes añadir todas las que quieras)</label>
+            <label>Ports or standalone game folders (add as many as you like)</label>
             <div style={{ fontSize: "0.74rem", color: "var(--text-muted)", marginBottom: 4 }}>
-              Acepta tanto carpetas con muchos juegos como carpetas de un solo port.
+              Supports both multi-game collection folders and single-port folders.
             </div>
             <div className="folder-list">
               {folders.map((folder) => (
@@ -125,7 +125,7 @@ export function SettingsModal({
                   <button
                     type="button"
                     className="btn btn-danger btn-icon"
-                    aria-label={`Quitar ${folder}`}
+                    aria-label={`Remove ${folder}`}
                     onClick={() => setFolders(folders.filter((f) => f !== folder))}
                   >
                     <Trash2 size={14} />
@@ -141,14 +141,14 @@ export function SettingsModal({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleAddTypedFolder();
                 }}
-                placeholder="Ej. ruta de tus juegos y pulsa Enter"
+                placeholder="e.g. path to your games and press Enter"
               />
               <button type="button" className="btn" onClick={handleAddTypedFolder} disabled={!newFolder.trim()}>
-                Añadir
+                Add
               </button>
               <button type="button" className="btn" onClick={handleBrowseFolder}>
                 <FolderPlus size={15} />
-                Examinar
+                Browse
               </button>
             </div>
           </div>
@@ -156,7 +156,7 @@ export function SettingsModal({
           <div className="field">
             <label htmlFor="sgdb-key">
               <KeyRound size={12} style={{ verticalAlign: "-1px", marginRight: 5 }} />
-              API Key de SteamGridDB (opcional — mejor calidad vertical 600×900)
+              SteamGridDB API Key (optional — higher quality 600×900 vertical grids)
             </label>
             <input
               id="sgdb-key"
@@ -164,41 +164,41 @@ export function SettingsModal({
               className="input"
               value={sgdbKey}
               onChange={(e) => setSgdbKey(e.target.value)}
-              placeholder="Déjalo vacío para usar IMDb + Steam + Wikipedia automáticamente"
+              placeholder="Leave blank to use IMDb + Steam + Wikipedia automatically"
             />
           </div>
 
           <div className="toggle-row">
             <div>
               <div style={{ fontSize: "0.87rem", fontWeight: 500 }}>
-                Escanear carpetas automáticamente al abrir
+                Scan folders automatically on startup
               </div>
               <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                Desactivado por defecto para abrir al instante desde caché. Usa «Reescanear» cuando agregues un port nuevo.
+                Off by default for instant startup from cache. Click "Rescan" after adding a new port.
               </div>
             </div>
             <input
               type="checkbox"
               checked={autoScan}
               onChange={(e) => setAutoScan(e.target.checked)}
-              aria-label="Escanear automáticamente al abrir"
+              aria-label="Scan folders automatically on startup"
             />
           </div>
 
           <div className="toggle-row">
             <div>
               <div style={{ fontSize: "0.87rem", fontWeight: 500 }}>
-                Descargar carátulas automáticamente al escanear
+                Automatically fetch cover art when scanning
               </div>
               <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                Se guardan en tu PC para cargar al instante y funcionar sin internet.
+                Saved locally on your PC for instant loading and offline use.
               </div>
             </div>
             <input
               type="checkbox"
               checked={autoFetch}
               onChange={(e) => setAutoFetch(e.target.checked)}
-              aria-label="Descargar carátulas automáticamente"
+              aria-label="Automatically fetch cover art when scanning"
             />
           </div>
 
@@ -212,12 +212,12 @@ export function SettingsModal({
               onClick={onClearCoverCache}
             >
               <Trash2 size={14} />
-              Limpiar caché de carátulas
+              Clear cover cache
             </button>
 
             <div className="inline-row">
               <button type="button" className="btn" onClick={onClose}>
-                Cancelar
+                Cancel
               </button>
               <button
                 type="button"
@@ -225,7 +225,7 @@ export function SettingsModal({
                 onClick={handleSave}
                 disabled={isSaving}
               >
-                Guardar ajustes
+                Save settings
               </button>
             </div>
           </div>

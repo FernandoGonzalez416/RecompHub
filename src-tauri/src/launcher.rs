@@ -36,12 +36,12 @@ pub fn launch_game_process(
             cmd.creation_flags(CREATE_NO_WINDOW);
             return cmd
                 .spawn()
-                .map_err(|e| format!("No se pudo abrir el acceso directo: {}", e));
+                .map_err(|e| format!("Failed to open shortcut: {}", e));
         }
     }
 
     if !path.exists() {
-        return Err(format!("El ejecutable no existe: {}", executable_path));
+        return Err(format!("Executable does not exist: {}", executable_path));
     }
 
     let resolved_workdir = working_dir
@@ -64,7 +64,7 @@ pub fn launch_game_process(
         cmd.creation_flags(CREATE_NO_WINDOW);
         return cmd
             .spawn()
-            .map_err(|e| format!("Error ejecutando script: {}", e));
+            .map_err(|e| format!("Error running script: {}", e));
     }
 
     let mut cmd = Command::new(executable_path);
@@ -78,7 +78,7 @@ pub fn launch_game_process(
     }
 
     cmd.spawn()
-        .map_err(|e| format!("No se pudo iniciar el juego: {}", e))
+        .map_err(|e| format!("Failed to launch game: {}", e))
 }
 
 /// Kills a process tree by PID (`taskkill /PID <pid> /T /F`) and also terminates
@@ -163,7 +163,7 @@ pub fn open_folder_in_explorer(path: &str) -> Result<(), String> {
         p
     };
     if !target.exists() {
-        return Err(format!("La carpeta no existe: {}", target.display()));
+        return Err(format!("Folder does not exist: {}", target.display()));
     }
 
     #[cfg(target_os = "windows")]
@@ -171,7 +171,7 @@ pub fn open_folder_in_explorer(path: &str) -> Result<(), String> {
         Command::new("explorer")
             .arg(target)
             .spawn()
-            .map_err(|e| format!("No se pudo abrir el Explorador: {}", e))?;
+            .map_err(|e| format!("Failed to open Explorer: {}", e))?;
     }
 
     Ok(())

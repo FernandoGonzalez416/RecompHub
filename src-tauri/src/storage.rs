@@ -114,13 +114,13 @@ pub fn load_library() -> LibraryData {
 pub fn save_library(data: &LibraryData) -> Result<(), String> {
     let path = library_file_path();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Error creando carpeta de datos: {}", e))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create data directory: {}", e))?;
     }
     let tmp_path = path.with_extension("json.tmp");
     let serialized =
-        serde_json::to_string_pretty(data).map_err(|e| format!("Error serializando datos: {}", e))?;
-    fs::write(&tmp_path, serialized).map_err(|e| format!("Error escribiendo datos: {}", e))?;
-    fs::rename(&tmp_path, &path).map_err(|e| format!("Error guardando biblioteca: {}", e))?;
+        serde_json::to_string_pretty(data).map_err(|e| format!("Failed to serialize data: {}", e))?;
+    fs::write(&tmp_path, serialized).map_err(|e| format!("Failed to write data: {}", e))?;
+    fs::rename(&tmp_path, &path).map_err(|e| format!("Failed to save library: {}", e))?;
     Ok(())
 }
 
@@ -167,7 +167,7 @@ pub fn sanitize_extension(url_or_path: &str, content_type: Option<&str>) -> &'st
 
 pub fn copy_local_cover(id: &str, source_path: &Path) -> Result<String, String> {
     if !source_path.exists() {
-        return Err("El archivo de imagen seleccionado no existe.".to_string());
+        return Err("The selected image file does not exist.".to_string());
     }
     let ext = source_path
         .extension()
@@ -179,7 +179,7 @@ pub fn copy_local_cover(id: &str, source_path: &Path) -> Result<String, String> 
     remove_existing_covers_for_id(id);
     let stamp = chrono::Utc::now().timestamp_millis();
     let dest = covers_dir().join(format!("{}.{}.{}", id, stamp, final_ext));
-    fs::copy(source_path, &dest).map_err(|e| format!("Error copiando carátula: {}", e))?;
+    fs::copy(source_path, &dest).map_err(|e| format!("Failed to copy cover art: {}", e))?;
     Ok(dest.to_string_lossy().to_string())
 }
 

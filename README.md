@@ -2,153 +2,153 @@
 
 # RecompHub
 
-**Lanzador de escritorio rápido, ligero y portable para organizar y jugar tus ports y recompilaciones de PC.**
+**A fast, lightweight, portable desktop launcher to organize and play your PC game ports and recompilations.**
 
 [![Rust](https://img.shields.io/badge/Backend-Rust-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Tauri v2](https://img.shields.io/badge/Framework-Tauri_v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React](https://img.shields.io/badge/UI-React_19_+_TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
-[![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D4?style=flat-square&logo=windows&logoColor=white)](#-requisitos)
+[![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D4?style=flat-square&logo=windows&logoColor=white)](#requirements)
 [![License: MIT](https://img.shields.io/badge/License-MIT-8b5cf6?style=flat-square)](LICENSE)
 
-[Descargar versión portable](https://github.com/FernandoGonzalez416/RecompHub/releases/latest) · [Características](#-características) · [Modo portable](#-modo-portable) · [Compilar desde fuente](#-compilar-desde-el-código-fuente)
+[Download Portable](https://github.com/FernandoGonzalez416/RecompHub/releases/latest) · [Features](#features) · [Portable Mode](#portable-mode) · [Build from Source](#build-from-source)
 
 </div>
 
 ---
 
-## ¿Qué es RecompHub?
+## What is RecompHub?
 
-Cuando tienes varios ports nativos y recompilaciones repartidos en distintas carpetas y discos —cada uno con su propia estructura, launcher o acceso directo—, abrirlos y mantenerlos ordenados se vuelve incómodo. **RecompHub** los reúne en una sola biblioteca visual, con descarga automática de carátulas y sinopsis, seguimiento real de procesos y arranque instantáneo desde caché.
+When you keep multiple native PC ports and static recompilations spread across different folders and drives — each with its own layout, launcher, or shortcut — keeping them organized becomes a chore. **RecompHub** gathers them into a single clean visual library with automatic cover art and synopsis fetching, live process tracking, and instant startup from cache.
 
-> **Nota:** RecompHub es únicamente un lanzador y organizador local. **No incluye ni distribuye juegos, ROMs, dumps ni material con derechos de autor.**
-
----
-
-## Características
-
-- **Detección inteligente de ejecutables y accesos directos**
-  - Lector nativo en Rust para archivos `.lnk` (MS-SHLLINK) y `.url` sin invocar PowerShell.
-  - Sistema de puntuación que prioriza el *launcher* o ejecutable correcto aunque cada port tenga una estructura distinta (`port\`, `Port\`, `Recomp\`, subcarpetas con versión, o ejecutables dentro de `game\`).
-  - Ignora carpetas auxiliares (`backup`, `saves`, `logs`, `dump`, `update`, `pkg`, etc.) y binarios de soporte (`crashpad`, `unins*`, `zig`, `python`, `ninja`, `glslang`, `hactool`, `xdelta`, `*gen.exe`, etc.).
-  - Admite tanto **carpetas con colecciones de juegos** como **carpetas de un solo port**, y puedes combinar múltiples rutas a la vez.
-  - Guarda todos los candidatos detectados para cambiar el ejecutable en 1 clic desde la ficha del juego (o elegir otro `.exe` manualmente).
-
-- **Carátulas y sinopsis automáticas**
-  - Descarga automática de pósters verticales sin necesidad de configurar API keys (**IMDb** con desambiguación por año/plataforma, **Steam Store** con coincidencia exacta y **Wikipedia** como respaldo).
-  - Soporte opcional para **SteamGridDB** (añadiendo tu API key gratuita en **Ajustes**), búsqueda de alternativas, URL directa o imagen local.
-  - Detección automática de la consola/plataforma del port para elegir la edición y carátula correcta (por ejemplo remakes modernos frente a ediciones originales).
-  - Descarga automática de **sinopsis en español** (con respaldo en inglés) desde Wikipedia, con vista expandible y edición manual.
-
-- **Control de ejecución real (`Jugar` / `Detener`)**
-  - Monitorea el juego lanzado y cambia dinámicamente el botón a **Detener** (tanto en la tarjeta como en la ficha).
-  - Funciona incluso con ports que abren un *launcher* previo y luego generan otro proceso separado dentro de la misma carpeta.
-  - Al pulsar **Detener**, cierra el árbol de procesos de forma limpia y silenciosa.
-
-- **Rápido, ligero y optimizado**
-  - Backend nativo en **Rust** + **Tauri v2** usando el runtime WebView2 de Windows (sin empaquetar Chromium).
-  - Arranque instantáneo desde caché local (`data\library.json`), escaneo no bloqueante en hilo separado (`spawn_blocking`) y ~0% de GPU/CPU en reposo.
-  - Animaciones fluidas basadas en compositor GPU con respeto a `prefers-reduced-motion`.
-  - Filtros por colección (`Biblioteca`, `Listos`, `Favoritos`, `Recientes`, `Sin carátula`, `Incompletos`, `Ocultos`), por plataforma, ordenamiento y tamaño de carátulas.
-  - Atajos de teclado: `/` para enfocar la búsqueda y `Escape` para cerrar ventanas.
+> **Note:** RecompHub is strictly a local launcher and organizer. It **does not include or distribute games, ROMs, dumps, or any copyrighted material.**
 
 ---
 
-## Descarga y uso rápido
+## Features
 
-1. Descarga `RecompHub-Portable.zip` desde la sección de [**Releases**](https://github.com/FernandoGonzalez416/RecompHub/releases/latest).
-2. Extrae la carpeta completa donde prefieras (no requiere instalación).
-3. Ejecuta `RecompHub.exe`.
-4. Pulsa **Seleccionar carpeta de ports…** y elige tu carpeta principal de juegos (puedes añadir más rutas o ports individuales desde **Ajustes**).
-5. ¡Listo! RecompHub detectará tus ejecutables y descargará automáticamente las carátulas y sinopsis.
+- **Smart executable and shortcut detection**
+  - Native Rust parser for Windows `.lnk` (MS-SHLLINK) and `.url` shortcuts without spawning PowerShell.
+  - Scoring engine that picks the right launcher or game executable regardless of folder layout (`port\`, `Port\`, `Recomp\`, versioned subfolders, or executables inside `game\`).
+  - Automatically ignores helper folders (`backup`, `saves`, `logs`, `dump`, `update`, `pkg`, etc.) and build/runtime utilities (`crashpad`, `unins*`, `zig`, `python`, `ninja`, `glslang`, `hactool`, `xdelta`, `*gen.exe`, etc.).
+  - Supports both **multi-game collection folders** and **standalone single-port folders**, and lets you combine as many paths as you want.
+  - Keeps all discovered candidates per game so you can switch executables in one click (or browse for any `.exe` manually).
+
+- **Automatic cover art and synopses**
+  - Fetches vertical posters with zero setup or API keys (**IMDb** with release-year/platform disambiguation, strict **Steam Store** matching, and **Wikipedia** fallback).
+  - Optional **SteamGridDB** API key support in **Settings**, plus visual search results, direct URL download, and local image upload.
+  - Infers the original console/platform to match the right edition and cover (for example modern remakes vs. original releases).
+  - Automatically fetches **game synopses** from Wikipedia (English first, Spanish fallback) with expandable preview and manual editing.
+
+- **Real process tracking (`Play` / `Stop`)**
+  - Tracks running ports and dynamically switches the button to **Stop** on both the library card and detail modal.
+  - Handles ports that start through an intermediate launcher and spawn a separate executable inside the same folder.
+  - Clicking **Stop** cleanly terminates the entire process tree without flashing console windows.
+
+- **Fast, lightweight, and optimized**
+  - Native **Rust** + **Tauri v2** backend using Windows WebView2 (no bundled Chromium).
+  - Instant startup from local cache (`data\library.json`), non-blocking background scanning (`spawn_blocking`), and near-zero idle GPU/CPU usage.
+  - GPU-composited hover animations that respect `prefers-reduced-motion`.
+  - Collection filters (`Library`, `Ready`, `Favorites`, `Recent`, `No cover`, `Incomplete`, `Hidden`), platform chips, sorting, and card sizing.
+  - Keyboard shortcuts: `/` to focus search and `Escape` to close modals.
 
 ---
 
-## Modo portable
+## Quick Start
 
-Mientras exista el archivo `portable.txt` (o una carpeta `data\`) junto a `RecompHub.exe`:
-
-- Toda tu biblioteca (`library.json`), favoritos, notas, historial y carátulas (`covers\`) se guardan en la carpeta **`data\`** junto al ejecutable.
-- Si mueves la carpeta a otro disco o USB, las rutas de las carátulas se reparan automáticamente.
-- Si eliminas `portable.txt` (o si la carpeta no tiene permisos de escritura), los datos se guardan en `%APPDATA%\RecompHub\`.
-
-> **Nota sobre WebView2:** el motor web del sistema operativo mantiene su propia caché interna estándar de Windows en `%LOCALAPPDATA%\com.recomphub.launcher`. Ningún dato de tu biblioteca ni carátula se almacena ahí cuando el modo portable está activo.
+1. Download `RecompHub-Portable.zip` from [**Releases**](https://github.com/FernandoGonzalez416/RecompHub/releases/latest).
+2. Extract the folder anywhere you like (no installation required).
+3. Run `RecompHub.exe`.
+4. Click **Select ports folder...** and pick the folder where you keep your ports (you can add more paths or single-game folders later in **Settings**).
+5. RecompHub will automatically detect each executable and fetch cover art and synopses.
 
 ---
 
-## Requisitos
+## Portable Mode
+
+As long as `portable.txt` (or a `data\` folder) exists next to `RecompHub.exe`:
+
+- Your library (`library.json`), favorites, notes, play history, synopses, and cover cache (`covers\`) are stored inside **`data\`** next to the executable.
+- Moving the folder to another drive or USB automatically repairs cover paths.
+- If you delete `portable.txt` (or place the executable in a read-only directory), RecompHub falls back to `%APPDATA%\RecompHub\`.
+
+> **Note about WebView2:** the OS web runtime keeps its own standard internal cache at `%LOCALAPPDATA%\com.recomphub.launcher`. None of your library data or cover art is stored there while portable mode is enabled.
+
+---
+
+## Requirements
 
 - **Windows 10 / 11** (64-bit)
-- **Microsoft Edge WebView2 Runtime** (preinstalado en Windows 11 y la mayoría de instalaciones de Windows 10)
+- **Microsoft Edge WebView2 Runtime** (preinstalled on Windows 11 and most Windows 10 systems)
 
-Para compilar desde el código fuente además necesitas:
-- [Rust](https://www.rust-lang.org/tools/install) (toolchain MSVC)
-- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) con *Desarrollo para el escritorio con C++*
-- [Node.js](https://nodejs.org/) 18+ y npm
+To build from source you also need:
+- [Rust](https://www.rust-lang.org/tools/install) (MSVC toolchain)
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with *Desktop development with C++*
+- [Node.js](https://nodejs.org/) 18+ and npm
 
 ---
 
-## Compilar desde el código fuente
+## Build from Source
 
 ```powershell
-# 1. Clonar el repositorio
+# 1. Clone the repository
 git clone https://github.com/FernandoGonzalez416/RecompHub.git
 cd RecompHub
 
-# 2. Instalar dependencias del frontend
+# 2. Install frontend dependencies
 npm install
 
-# 3. Ejecutar en modo desarrollo (recarga en vivo)
+# 3. Run in development mode (live reload)
 .\build.ps1 -Dev
 
-# 4. Compilar ejecutable release optimizado (sin instalador)
+# 4. Build optimized release binary (without installer)
 .\build.ps1 -NoBundle
 
-# 5. Ejecutar pruebas unitarias del backend Rust
+# 5. Run Rust unit tests
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-El binario compilado se genera en `src-tauri\target\release\recomp-hub.exe`. Para crear una copia portable, renómbralo a `RecompHub.exe` y coloca un archivo vacío `portable.txt` junto a él.
+The compiled binary is written to `src-tauri\target\release\recomp-hub.exe`. To create a portable copy, rename it to `RecompHub.exe` and place an empty `portable.txt` file next to it.
 
 ---
 
-## Estructura del proyecto
+## Project Structure
 
 ```text
 RecompHub/
-├── src/                        # Frontend React 19 + TypeScript
+├── src/                        # React 19 + TypeScript frontend
 │   ├── components/
-│   │   ├── GameCard.tsx        # Tarjeta de juego con estado y acciones rápidas
-│   │   ├── GameModal.tsx       # Ficha detallada (ejecutables, carátula, sinopsis, notas)
-│   │   ├── SettingsModal.tsx   # Rutas, modo portable, API key y preferencias
-│   │   └── Sidebar.tsx         # Colecciones y acciones principales
-│   ├── App.tsx                 # Estado global, filtros, caché y eventos en tiempo real
-│   ├── styles.css              # Tema oscuro optimizado para bajo consumo GPU
-│   └── types.ts                # Tipos compartidos con el backend
-├── src-tauri/                  # Backend nativo en Rust (Tauri v2)
+│   │   ├── GameCard.tsx        # Library card with status badge and quick actions
+│   │   ├── GameModal.tsx       # Detail modal (executables, cover, synopsis, notes)
+│   │   ├── SettingsModal.tsx   # Folder paths, portable status, API key, preferences
+│   │   └── Sidebar.tsx         # Collections and primary actions
+│   ├── App.tsx                 # Global state, filters, cache, and live events
+│   ├── styles.css              # Dark theme optimized for low GPU usage
+│   └── types.ts                # Shared TypeScript types
+├── src-tauri/                  # Native Rust backend (Tauri v2)
 │   ├── src/
-│   │   ├── covers.rs           # Descarga de carátulas (SteamGridDB, IMDb, Steam, Wikipedia)
-│   │   ├── launcher.rs         # Lanzamiento, monitoreo y detención de procesos
-│   │   ├── lib.rs              # Comandos IPC y gestión de estado
-│   │   ├── lnk_parser.rs       # Parser nativo de accesos directos .lnk y .url
-│   │   ├── models.rs           # Estructuras serializables (serde)
-│   │   ├── scanner.rs          # Escáner BFS inteligente y detección de plataforma
-│   │   ├── storage.rs          # Persistencia atómica y modo portable
-│   │   └── synopsis.rs         # Obtención por lotes de sinopsis (ES / EN)
-│   ├── icons/                  # Iconos de la aplicación
-│   └── tauri.conf.json         # Configuración de ventana y seguridad Tauri
-├── build.ps1                   # Script de compilación en Windows
-├── CONTRIBUTING.md             # Guía para contribuciones
-└── LICENSE                     # Licencia MIT
+│   │   ├── covers.rs           # Cover art fetching (SteamGridDB, IMDb, Steam, Wikipedia)
+│   │   ├── launcher.rs         # Process launching, monitoring, and stopping
+│   │   ├── lib.rs              # IPC commands and application state
+│   │   ├── lnk_parser.rs       # Native .lnk and .url shortcut parser
+│   │   ├── models.rs           # Serializable data structures (serde)
+│   │   ├── scanner.rs          # Smart BFS scanner and platform detection
+│   │   ├── storage.rs          # Atomic persistence and portable mode
+│   │   └── synopsis.rs         # Batched Wikipedia synopsis fetcher (EN / ES)
+│   ├── icons/                  # Application icons
+│   └── tauri.conf.json         # Tauri window and security configuration
+├── build.ps1                   # Windows build helper script
+├── CONTRIBUTING.md             # Contribution guidelines
+└── LICENSE                     # MIT License
 ```
 
 ---
 
-## Contribuir
+## Contributing
 
-Las contribuciones, reportes de errores y sugerencias son bienvenidos. Revisa [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir un Pull Request.
+Contributions, bug reports, and feature suggestions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a Pull Request.
 
 ---
 
-## Licencia
+## License
 
-Distribuido bajo la licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
+Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.

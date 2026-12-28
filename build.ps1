@@ -1,4 +1,4 @@
-# RecompHub - Script de compilación y ejecución
+# RecompHub - Windows build and dev helper script
 param(
     [switch]$Dev,
     [switch]$Release,

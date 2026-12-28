@@ -62,7 +62,7 @@ async fn scan_library(state: State<'_, AppState>) -> Result<(LibraryData, ScanSu
     let (games, summary) =
         tokio::task::spawn_blocking(move || scanner::scan_all_folders(&folders, &existing))
             .await
-            .map_err(|e| format!("Error en hilo de escaneo: {}", e))?;
+            .map_err(|e| format!("Scan thread error: {}", e))?;
 
     let updated = {
         let mut guard = state.library.lock().unwrap();
@@ -83,11 +83,11 @@ fn launch_game(id: String, app: AppHandle, state: State<AppState>) -> Result<Gam
             .games
             .iter()
             .find(|g| g.id == id)
-            .ok_or_else(|| "Juego no encontrado.".to_string())?;
+            .ok_or_else(|| "Game not found.".to_string())?;
         let exe = game
             .executable_path
             .clone()
-            .ok_or_else(|| "Este port no tiene un ejecutable asignado.".to_string())?;
+            .ok_or_else(|| "This port does not have an executable assigned.".to_string())?;
         (
             exe,
             game.working_dir.clone(),
@@ -168,7 +168,7 @@ fn launch_game(id: String, app: AppHandle, state: State<AppState>) -> Result<Gam
         game.last_played = Some(chrono::Utc::now().to_rfc3339());
         game.clone()
     } else {
-        return Err("Juego no encontrado tras lanzar.".to_string());
+        return Err("Game not found after launch.".to_string());
     };
     storage::save_library(&guard)?;
     Ok(updated_entry)
@@ -202,7 +202,7 @@ async fn stop_game(
 
     tokio::task::spawn_blocking(move || launcher::stop_game_processes(pid, &folder_path))
         .await
-        .map_err(|e| format!("Error deteniendo proceso: {}", e))??;
+        .map_err(|e| format!("Failed to stop process: {}", e))??;
 
     Ok(())
 }
@@ -215,7 +215,7 @@ fn open_game_folder(id: String, state: State<AppState>) -> Result<(), String> {
             .games
             .iter()
             .find(|g| g.id == id)
-            .ok_or_else(|| "Juego no encontrado.".to_string())?;
+            .ok_or_else(|| "Game not found.".to_string())?;
         game.folder_path.clone()
     };
     launcher::open_folder_in_explorer(&path)
@@ -233,7 +233,7 @@ fn update_game(payload: UpdateGamePayload, state: State<AppState>) -> Result<Gam
         .games
         .iter_mut()
         .find(|g| g.id == payload.id)
-        .ok_or_else(|| "Juego no encontrado.".to_string())?;
+        .ok_or_else(|| "Game not found.".to_string())?;
 
     if let Some(title) = payload.title {
         let t = title.trim();
@@ -355,7 +355,7 @@ async fn set_cover_from_url(
         .games
         .iter_mut()
         .find(|g| g.id == id)
-        .ok_or_else(|| "Juego no encontrado.".to_string())?;
+        .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some(source);
     let cloned = game.clone();
@@ -375,7 +375,7 @@ fn set_cover_from_local_file(
         .games
         .iter_mut()
         .find(|g| g.id == id)
-        .ok_or_else(|| "Juego no encontrado.".to_string())?;
+        .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some("Local".to_string());
     let cloned = game.clone();
@@ -391,7 +391,7 @@ fn remove_cover(id: String, state: State<AppState>) -> Result<GameEntry, String>
         .games
         .iter_mut()
         .find(|g| g.id == id)
-        .ok_or_else(|| "Juego no encontrado.".to_string())?;
+        .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = None;
     game.cover_source = None;
     let cloned = game.clone();
@@ -407,7 +407,7 @@ async fn fetch_single_cover(id: String, state: State<'_, AppState>) -> Result<Ga
             .games
             .iter()
             .find(|g| g.id == id)
-            .ok_or_else(|| "Juego no encontrado.".to_string())?;
+            .ok_or_else(|| "Game not found.".to_string())?;
         let q = if game.search_query.trim().is_empty() {
             game.title.clone()
         } else {
@@ -435,7 +435,7 @@ async fn fetch_single_cover(id: String, state: State<'_, AppState>) -> Result<Ga
         .games
         .iter_mut()
         .find(|g| g.id == id)
-        .ok_or_else(|| "Juego no encontrado.".to_string())?;
+        .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some(source);
     let cloned = game.clone();
@@ -525,7 +525,7 @@ async fn fetch_missing_covers(
             Some(cand) => covers::download_cover_to_disk(&id, &cand.url)
                 .await
                 .map(|p| (p, cand.source)),
-            None => Err("Sin coincidencia exacta".to_string()),
+            None => Err("No exact match".to_string()),
         };
 
         match outcome {
@@ -582,7 +582,7 @@ async fn fetch_single_synopsis(id: String, state: State<'_, AppState>) -> Result
             .games
             .iter()
             .find(|g| g.id == id)
-            .ok_or_else(|| "Juego no encontrado.".to_string())?;
+            .ok_or_else(|| "Game not found.".to_string())?;
         if game.search_query.trim().is_empty() {
             game.title.clone()
         } else {
@@ -597,7 +597,7 @@ async fn fetch_single_synopsis(id: String, state: State<'_, AppState>) -> Result
         .games
         .iter_mut()
         .find(|g| g.id == id)
-        .ok_or_else(|| "Juego no encontrado.".to_string())?;
+        .ok_or_else(|| "Game not found.".to_string())?;
     game.synopsis = Some(text);
     game.synopsis_lang = Some(lang);
     let cloned = game.clone();
@@ -680,7 +680,7 @@ fn get_folder_size(id: String, state: State<AppState>) -> Result<u64, String> {
             .games
             .iter()
             .find(|g| g.id == id)
-            .ok_or_else(|| "Juego no encontrado.".to_string())?;
+            .ok_or_else(|| "Game not found.".to_string())?;
         game.folder_path.clone()
     };
     let size = calc_dir_size(Path::new(&path));
@@ -752,5 +752,5 @@ pub fn run() {
             get_folder_size,
         ])
         .run(tauri::generate_context!())
-        .expect("Error ejecutando RecompHub");
+        .expect("Failed to run RecompHub");
 }

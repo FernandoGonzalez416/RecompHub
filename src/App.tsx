@@ -23,13 +23,13 @@ interface ToastItem {
 }
 
 const SECTION_TITLES: Record<NavSection, string> = {
-  all: "Biblioteca",
-  ready: "Listos para jugar",
-  favorites: "Favoritos",
-  recent: "Jugados recientemente",
-  no_cover: "Sin carátula",
-  incomplete: "Incompletos o setup",
-  hidden: "Ocultos",
+  all: "Library",
+  ready: "Ready to play",
+  favorites: "Favorites",
+  recent: "Recently played",
+  no_cover: "Missing cover",
+  incomplete: "Incomplete or setup",
+  hidden: "Hidden",
 };
 
 export default function App() {
@@ -77,12 +77,12 @@ export default function App() {
         const downloaded = await invoke<number>("fetch_missing_covers", { onlyReady });
         notify(
           downloaded > 0
-            ? `Se descargaron ${downloaded} carátula(s) nuevas.`
-            : "Carátulas y sinopsis al día.",
+            ? `Downloaded ${downloaded} new cover(s).`
+            : "Covers and synopses are up to date.",
           downloaded > 0 ? "success" : "info"
         );
       } catch (err) {
-        notify(`Error descargando carátulas: ${err}`, "error");
+        notify(`Error downloading covers: ${err}`, "error");
       } finally {
         setIsFetchingCovers(false);
         setCoverProgress(null);
@@ -100,7 +100,7 @@ export default function App() {
         );
         setLibrary(updatedLib);
         notify(
-          `Escaneo listo en ${summary.elapsedMs} ms · ${summary.readyCount} listos, ${summary.incompleteCount} incompletos`,
+          `Scan completed in ${summary.elapsedMs} ms · ${summary.readyCount} ready, ${summary.incompleteCount} incomplete`,
           "success"
         );
         if (autoDownloadIfNew && summary.readyCount > 0) {
@@ -110,7 +110,7 @@ export default function App() {
           }
         }
       } catch (err) {
-        notify(`Error escaneando carpetas: ${err}`, "error");
+        notify(`Error scanning folders: ${err}`, "error");
       } finally {
         setIsScanning(false);
       }
@@ -139,7 +139,7 @@ export default function App() {
           }, 900);
         }
       } catch (err) {
-        notify(`No se pudo cargar la biblioteca: ${err}`, "error");
+        notify(`Failed to load library: ${err}`, "error");
       }
     })();
   }, [handleScan, notify]);
@@ -312,9 +312,9 @@ export default function App() {
       try {
         const updated = await invoke<GameEntry>("launch_game", { id: game.id });
         handleGameUpdated(updated);
-        notify(`Iniciando ${game.title}…`, "success");
+        notify(`Launching ${game.title}...`, "success");
       } catch (err) {
-        notify(`No se pudo iniciar: ${err}`, "error");
+        notify(`Failed to launch: ${err}`, "error");
       }
     },
     [handleGameUpdated, notify]
@@ -324,9 +324,9 @@ export default function App() {
     async (game: GameEntry) => {
       try {
         await invoke("stop_game", { id: game.id });
-        notify(`${game.title} detenido.`, "info");
+        notify(`Stopped ${game.title}.`, "info");
       } catch (err) {
-        notify(`No se pudo detener: ${err}`, "error");
+        notify(`Failed to stop: ${err}`, "error");
       }
     },
     [notify]
@@ -360,7 +360,7 @@ export default function App() {
     const selected = await openFileDialog({
       directory: true,
       multiple: false,
-      title: "Selecciona la carpeta donde guardas tus ports o accesos directos",
+      title: "Select the folder where you keep your ports or shortcuts",
     });
     if (typeof selected === "string" && selected) {
       const nextFolders = config.scanFolders.some(
@@ -378,7 +378,7 @@ export default function App() {
     const foldersChanged =
       JSON.stringify(nextConfig.scanFolders) !== JSON.stringify(config?.scanFolders);
     await handleUpdateConfig(nextConfig);
-    notify("Ajustes guardados.", "success");
+    notify("Settings saved.", "success");
     if (foldersChanged) {
       await handleScan(nextConfig.autoFetchCovers);
     }
@@ -399,7 +399,7 @@ export default function App() {
             }
           : prev
       );
-      notify(`Se eliminaron ${removed} carátulas de la caché.`, "info");
+      notify(`Removed ${removed} cached cover(s).`, "info");
     } catch (err) {
       notify(String(err), "error");
     }
@@ -433,16 +433,16 @@ export default function App() {
                 ref={searchRef}
                 type="search"
                 className="search-input"
-                placeholder="Buscar port, saga o plataforma..."
+                placeholder="Search port, series, or platform..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                aria-label="Buscar juegos"
+                aria-label="Search games"
               />
               {search ? (
                 <button
                   type="button"
                   onClick={() => setSearch("")}
-                  aria-label="Limpiar búsqueda"
+                  aria-label="Clear search"
                   style={{
                     position: "absolute",
                     right: 8,
@@ -466,29 +466,29 @@ export default function App() {
             <div className="topbar-controls">
               <select
                 className="select-pill"
-                aria-label="Ordenar juegos"
+                aria-label="Sort games"
                 value={config?.sortBy ?? "title"}
                 onChange={(e) =>
                   config && handleUpdateConfig({ ...config, sortBy: e.target.value })
                 }
               >
-                <option value="title">Orden: A – Z</option>
-                <option value="recent">Orden: Recientes</option>
-                <option value="most_played">Orden: Más jugados</option>
-                <option value="status">Orden: Estado</option>
+                <option value="title">Sort: A – Z</option>
+                <option value="recent">Sort: Recent</option>
+                <option value="most_played">Sort: Most played</option>
+                <option value="status">Sort: Status</option>
               </select>
 
               <select
                 className="select-pill"
-                aria-label="Tamaño de carátulas"
+                aria-label="Cover size"
                 value={config?.cardSize ?? "normal"}
                 onChange={(e) =>
                   config && handleUpdateConfig({ ...config, cardSize: e.target.value })
                 }
               >
-                <option value="compact">Compacto</option>
+                <option value="compact">Compact</option>
                 <option value="normal">Normal</option>
-                <option value="large">Grande</option>
+                <option value="large">Large</option>
               </select>
             </div>
           </header>
@@ -497,18 +497,18 @@ export default function App() {
             <div className="section-heading">
               <h1>{SECTION_TITLES[section]}</h1>
               <span className="section-count">
-                {filteredGames.length} {filteredGames.length === 1 ? "juego" : "juegos"}
+                {filteredGames.length} {filteredGames.length === 1 ? "game" : "games"}
               </span>
             </div>
 
             {platforms.length > 0 && (
-              <div className="chip-row" role="group" aria-label="Filtrar por plataforma">
+              <div className="chip-row" role="group" aria-label="Filter by platform">
                 <button
                   type="button"
                   className={`chip ${platformFilter === "all" ? "active" : ""}`}
                   onClick={() => setPlatformFilter("all")}
                 >
-                  Todas
+                  All
                 </button>
                 {platforms.map((p) => (
                   <button
@@ -530,7 +530,7 @@ export default function App() {
             <div className="progress-banner" role="status" aria-live="polite">
               <div className="progress-meta">
                 <span>
-                  Descargando carátulas: <strong>{coverProgress.gameTitle}</strong>
+                  Downloading covers: <strong>{coverProgress.gameTitle}</strong>
                 </span>
                 <span>
                   {coverProgress.current} / {coverProgress.total} ({progressPct}%)
@@ -572,21 +572,21 @@ export default function App() {
                 </div>
                 <h2>
                   {isScanning
-                    ? "Analizando tus ports..."
+                    ? "Scanning your ports..."
                     : search
-                    ? "Sin coincidencias"
+                    ? "No matches found"
                     : config && config.scanFolders.length === 0
-                    ? "¡Bienvenido a RecompHub!"
-                    : "Aquí no hay juegos todavía"}
+                    ? "Welcome to RecompHub!"
+                    : "No games here yet"}
                 </h2>
                 <p style={{ maxWidth: 460, margin: 0, fontSize: "0.92rem", lineHeight: 1.55 }}>
                   {isScanning
-                    ? "Detectando ejecutables y accesos directos automáticamente."
+                    ? "Automatically detecting executables and shortcuts."
                     : search
-                    ? "Prueba con otro término o limpia el filtro de plataforma."
+                    ? "Try a different search term or clear the platform filter."
                     : config && config.scanFolders.length === 0
-                    ? "Elige la carpeta donde tienes tus ports, recompilaciones o accesos directos. La app detectará cada ejecutable y descargará sus carátulas automáticamente."
-                    : "Pulsa Reescanear o añade otra carpeta de ports desde Ajustes."}
+                    ? "Choose the folder where you keep your ports, recompilations, or shortcuts. RecompHub will automatically detect each executable and download cover art."
+                    : "Click Rescan or add another ports folder from Settings."}
                 </p>
                 {!isScanning && (
                   <div className="inline-row" style={{ marginTop: 6 }}>
@@ -597,7 +597,7 @@ export default function App() {
                         onClick={() => setSearch("")}
                       >
                         <X size={15} />
-                        Limpiar búsqueda
+                        Clear search
                       </button>
                     ) : config && config.scanFolders.length === 0 ? (
                       <button
@@ -607,7 +607,7 @@ export default function App() {
                         onClick={handlePickFirstFolder}
                       >
                         <FolderPlus size={17} />
-                        Seleccionar carpeta de ports…
+                        Select ports folder...
                       </button>
                     ) : (
                       <>
@@ -617,7 +617,7 @@ export default function App() {
                           onClick={() => handleScan(true)}
                         >
                           <FolderSearch size={15} />
-                          Escanear carpetas
+                          Scan folders
                         </button>
                         <button
                           type="button"
@@ -625,7 +625,7 @@ export default function App() {
                           onClick={handlePickFirstFolder}
                         >
                           <FolderPlus size={15} />
-                          Añadir otra carpeta
+                          Add another folder
                         </button>
                       </>
                     )}

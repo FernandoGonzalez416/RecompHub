@@ -25,13 +25,13 @@ interface SidebarProps {
 }
 
 const ITEMS: { id: NavSection; label: string; icon: typeof LayoutGrid }[] = [
-  { id: "all", label: "Biblioteca", icon: LayoutGrid },
-  { id: "ready", label: "Listos", icon: Gamepad2 },
-  { id: "favorites", label: "Favoritos", icon: Star },
-  { id: "recent", label: "Recientes", icon: Clock },
-  { id: "no_cover", label: "Sin carátula", icon: ImageOff },
-  { id: "incomplete", label: "Incompletos", icon: AlertCircle },
-  { id: "hidden", label: "Ocultos", icon: EyeOff },
+  { id: "all", label: "Library", icon: LayoutGrid },
+  { id: "ready", label: "Ready", icon: Gamepad2 },
+  { id: "favorites", label: "Favorites", icon: Star },
+  { id: "recent", label: "Recent", icon: Clock },
+  { id: "no_cover", label: "No cover", icon: ImageOff },
+  { id: "incomplete", label: "Incomplete", icon: AlertCircle },
+  { id: "hidden", label: "Hidden", icon: EyeOff },
 ];
 
 export function Sidebar({
@@ -45,19 +45,19 @@ export function Sidebar({
   onOpenSettings,
 }: SidebarProps) {
   return (
-    <aside className="sidebar" aria-label="Navegación principal">
+    <aside className="sidebar" aria-label="Main navigation">
       <div className="brand">
         <div className="brand-mark" aria-hidden="true">
           <Gamepad2 size={20} strokeWidth={2.2} />
         </div>
         <div className="brand-text">
           <div className="brand-title">RecompHub</div>
-          <div className="brand-sub">Tus ports en un lugar</div>
+          <div className="brand-sub">Your ports in one place</div>
         </div>
       </div>
 
-      <nav className="nav-group" aria-label="Filtros de biblioteca">
-        <div className="nav-label">Colecciones</div>
+      <nav className="nav-group" aria-label="Library filters">
+        <div className="nav-label">Collections</div>
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeSection === item.id;
@@ -85,11 +85,11 @@ export function Sidebar({
           className="btn btn-primary"
           onClick={onFetchMissingCovers}
           disabled={isFetchingCovers || counts.no_cover === 0}
-          title="Descargar automáticamente carátulas faltantes"
+          title="Automatically download missing cover art"
         >
           <Sparkles size={15} className={isFetchingCovers ? "spin" : ""} />
           <span className="nav-text">
-            {isFetchingCovers ? "Buscando..." : "Descargar carátulas"}
+            {isFetchingCovers ? "Fetching..." : "Fetch covers"}
           </span>
         </button>
 
@@ -98,24 +98,24 @@ export function Sidebar({
           className="btn"
           onClick={onScan}
           disabled={isScanning}
-          title="Reescanear carpetas configuradas"
+          title="Rescan configured folders"
         >
           {isScanning ? (
             <RefreshCw size={15} className="spin" />
           ) : (
             <FolderSearch size={15} />
           )}
-          <span className="nav-text">{isScanning ? "Escaneando..." : "Reescanear"}</span>
+          <span className="nav-text">{isScanning ? "Scanning..." : "Rescan"}</span>
         </button>
 
         <button
           type="button"
           className="btn"
           onClick={onOpenSettings}
-          title="Configuración y carpetas"
+          title="Settings and folders"
         >
           <Settings size={15} />
-          <span className="nav-text">Ajustes</span>
+          <span className="nav-text">Settings</span>
         </button>
       </div>
     </aside>

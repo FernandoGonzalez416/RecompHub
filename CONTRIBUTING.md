@@ -1,24 +1,24 @@
-# Contribuir a RecompHub
+# Contributing to RecompHub
 
-¡Gracias por tu interés en mejorar **RecompHub**!
+Thank you for your interest in improving **RecompHub**!
 
-## Flujo de trabajo
-1. Haz un **fork** del repositorio y crea una rama descriptiva:
+## Workflow
+1. **Fork** the repository and create a descriptive branch:
    ```bash
-   git checkout -b feat/mi-mejora
+   git checkout -b feat/my-improvement
    ```
-2. Realiza tus cambios siguiendo el estilo del proyecto:
-   - Backend en Rust (`src-tauri/src/`): código claro, sin rutas personales ni llamadas bloqueantes en comandos `async`.
-   - Frontend en React/TypeScript (`src/`): respeta `strict: true` en TypeScript y evita `backdrop-filter: blur` o animaciones pesadas en reposo para mantener el uso de GPU en ~0%.
-3. Verifica que todo compile y las pruebas pasen:
+2. Keep changes focused and follow repository conventions:
+   - **Rust backend (`src-tauri/src/`)**: clear code, no hardcoded personal paths, and avoid blocking I/O on async command threads.
+   - **React/TypeScript frontend (`src/`)**: keep `strict: true` clean and avoid idle `backdrop-filter: blur` or continuous animation loops so idle GPU usage stays near 0%.
+3. Verify the build and tests pass before submitting:
    ```powershell
    npm run build
    cargo test --manifest-path src-tauri/Cargo.toml --lib
    ```
-4. Abre un **Pull Request** describiendo claramente qué problema resuelve o qué funcionalidad agrega.
+4. Open a **Pull Request** describing what problem your change solves or what feature it adds.
 
-## Reportar errores o sugerencias
-Abre un Issue indicando:
-- Versión de RecompHub y Windows.
-- Qué ocurrió y qué esperabas que ocurriera.
-- Si es un problema de detección de un port, comparte el árbol de carpetas (sin archivos con copyright ni rutas sensibles).
+## Reporting Bugs or Suggestions
+Open an Issue including:
+- Your RecompHub and Windows versions.
+- What happened and what you expected.
+- If it is a port-detection issue, include the folder layout (without copyrighted files or sensitive paths).

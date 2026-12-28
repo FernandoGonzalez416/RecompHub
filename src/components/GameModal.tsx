@@ -44,7 +44,7 @@ function formatBytes(bytes: number | null) {
 function kindLabel(kind: string) {
   switch (kind) {
     case "shortcut":
-      return "Acceso directo";
+      return "Shortcut";
     case "launcher":
       return "Launcher";
     case "script":
@@ -52,7 +52,7 @@ function kindLabel(kind: string) {
     case "setup":
       return "Setup";
     default:
-      return "Ejecutable";
+      return "Executable";
   }
 }
 
@@ -124,7 +124,7 @@ export function GameModal({
         },
       });
       onGameUpdated(updated);
-      onNotify("Cambios guardados.", "success");
+      onNotify("Changes saved.", "success");
     } catch (err) {
       onNotify(String(err), "error");
     } finally {
@@ -144,7 +144,7 @@ export function GameModal({
         },
       });
       onGameUpdated(updated);
-      onNotify("Ejecutable actualizado.", "success");
+      onNotify("Executable updated.", "success");
     } catch (err) {
       onNotify(String(err), "error");
     }
@@ -155,7 +155,7 @@ export function GameModal({
       multiple: false,
       defaultPath: game.folderPath,
       filters: [
-        { name: "Ejecutables y accesos", extensions: ["exe", "lnk", "bat", "cmd", "url"] },
+        { name: "Executables and shortcuts", extensions: ["exe", "lnk", "bat", "cmd", "url"] },
       ],
     });
     if (typeof selected === "string" && selected) {
@@ -200,7 +200,7 @@ export function GameModal({
       }
       const updated = await invoke<GameEntry>("fetch_single_cover", { id: game.id });
       onGameUpdated(updated);
-      onNotify("Carátula descargada.", "success");
+      onNotify("Cover art downloaded.", "success");
     } catch (err) {
       onNotify(String(err), "error");
     } finally {
@@ -218,7 +218,7 @@ export function GameModal({
       });
       setCoverResults(res);
       if (res.length === 0) {
-        onNotify("Sin resultados. Prueba con otro nombre de búsqueda.", "info");
+        onNotify("No results found. Try a different search title.", "info");
       }
     } catch (err) {
       onNotify(String(err), "error");
@@ -236,7 +236,7 @@ export function GameModal({
         source,
       });
       onGameUpdated(updated);
-      onNotify("Carátula aplicada.", "success");
+      onNotify("Cover art applied.", "success");
     } catch (err) {
       onNotify(String(err), "error");
     } finally {
@@ -247,7 +247,7 @@ export function GameModal({
   const handlePickLocalCover = async () => {
     const selected = await openFileDialog({
       multiple: false,
-      filters: [{ name: "Imágenes", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
     });
     if (typeof selected === "string" && selected) {
       try {
@@ -256,7 +256,7 @@ export function GameModal({
           filePath: selected,
         });
         onGameUpdated(updated);
-        onNotify("Carátula local guardada.", "success");
+        onNotify("Local cover saved.", "success");
       } catch (err) {
         onNotify(String(err), "error");
       }
@@ -273,7 +273,7 @@ export function GameModal({
       }
       const updated = await invoke<GameEntry>("fetch_single_synopsis", { id: game.id });
       onGameUpdated(updated);
-      onNotify(`Sinopsis actualizada (${updated.synopsisLang ?? "ES"}).`, "success");
+      onNotify(`Synopsis updated (${updated.synopsisLang ?? "EN"}).`, "success");
     } catch (err) {
       onNotify(String(err), "error");
     } finally {
@@ -285,7 +285,7 @@ export function GameModal({
     try {
       const updated = await invoke<GameEntry>("remove_cover", { id: game.id });
       onGameUpdated(updated);
-      onNotify("Carátula eliminada.", "info");
+      onNotify("Cover art removed.", "info");
     } catch (err) {
       onNotify(String(err), "error");
     }
@@ -296,7 +296,7 @@ export function GameModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={`Detalles de ${game.title}`}
+      aria-label={`${game.title} details`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -313,7 +313,7 @@ export function GameModal({
           type="button"
           className="modal-close"
           onClick={onClose}
-          aria-label="Cerrar"
+          aria-label="Close"
         >
           <X size={18} />
         </button>
@@ -348,19 +348,19 @@ export function GameModal({
                   }`}
                 >
                   {isRunning
-                    ? "En ejecución"
+                    ? "Running"
                     : game.status === "ready"
-                    ? "Listo para jugar"
+                    ? "Ready to play"
                     : game.status === "setup_only"
-                    ? "Solo instalador/setup"
-                    : "Incompleto / sin .exe"}
+                    ? "Installer / setup only"
+                    : "Incomplete / no .exe"}
                 </span>
                 {game.platform && <span className="badge-pill">{game.platform}</span>}
                 {game.detectedVersion && (
                   <span className="badge-pill">v{game.detectedVersion}</span>
                 )}
                 {game.playCount > 0 && (
-                  <span className="badge-pill">Jugado {game.playCount}×</span>
+                  <span className="badge-pill">Played {game.playCount}×</span>
                 )}
               </div>
 
@@ -372,7 +372,7 @@ export function GameModal({
                     onClick={() => onStop(game)}
                   >
                     <Square size={14} fill="currentColor" />
-                    Detener juego
+                    Stop game
                   </button>
                 ) : (
                   <button
@@ -382,12 +382,12 @@ export function GameModal({
                     onClick={() => onPlay(game)}
                   >
                     <Play size={16} fill="currentColor" />
-                    Jugar ahora
+                    Play now
                   </button>
                 )}
                 <button type="button" className="btn" onClick={handleOpenFolder}>
                   <FolderOpen size={15} />
-                  Abrir carpeta
+                  Open folder
                 </button>
                 <button
                   type="button"
@@ -399,7 +399,7 @@ export function GameModal({
                     fill={game.isFavorite ? "#fbbf24" : "none"}
                     color={game.isFavorite ? "#fbbf24" : "currentColor"}
                   />
-                  {game.isFavorite ? "Favorito" : "Marcar"}
+                  {game.isFavorite ? "Favorited" : "Favorite"}
                 </button>
                 <button
                   type="button"
@@ -407,7 +407,7 @@ export function GameModal({
                   onClick={() => saveFields({ isHidden: !game.isHidden })}
                 >
                   {game.isHidden ? <Eye size={15} /> : <EyeOff size={15} />}
-                  {game.isHidden ? "Mostrar" : "Ocultar"}
+                  {game.isHidden ? "Show" : "Hide"}
                 </button>
               </div>
 
@@ -436,7 +436,7 @@ export function GameModal({
                     disabled={isCalcSize}
                   >
                     <HardDrive size={13} className={isCalcSize ? "spin" : ""} />
-                    {isCalcSize ? "Calculando..." : "Calcular tamaño"}
+                    {isCalcSize ? "Calculating..." : "Calculate size"}
                   </button>
                 )}
               </div>
@@ -444,17 +444,17 @@ export function GameModal({
               <div className="synopsis-box">
                 <div className="synopsis-header">
                   <span>
-                    Sinopsis {game.synopsisLang ? `· ${game.synopsisLang}` : ""}
+                    Synopsis {game.synopsisLang ? `· ${game.synopsisLang}` : ""}
                   </span>
                   <button
                     type="button"
                     className="synopsis-refresh-btn"
                     onClick={handleFetchSynopsis}
                     disabled={isFetchingSynopsis}
-                    title="Obtener sinopsis automática desde Wikipedia"
+                    title="Fetch automatic synopsis from Wikipedia"
                   >
                     <RefreshCw size={11} className={isFetchingSynopsis ? "spin" : ""} />
-                    {game.synopsis ? "Actualizar" : "Buscar"}
+                    {game.synopsis ? "Refresh" : "Fetch"}
                   </button>
                 </div>
                 {game.synopsis ? (
@@ -470,15 +470,15 @@ export function GameModal({
                         className="synopsis-toggle"
                         onClick={() => setSynopsisExpanded((v) => !v)}
                       >
-                        {synopsisExpanded ? "Ver menos" : "Leer más"}
+                        {synopsisExpanded ? "Show less" : "Read more"}
                       </button>
                     )}
                   </>
                 ) : (
                   <p className="synopsis-text" style={{ color: "var(--text-muted)" }}>
                     {isFetchingSynopsis
-                      ? "Buscando sinopsis..."
-                      : "Sin sinopsis aún. Pulsa «Buscar» para descargarla automáticamente."}
+                      ? "Fetching synopsis..."
+                      : "No synopsis yet. Click \"Fetch\" to download it automatically."}
                   </p>
                 )}
               </div>
@@ -493,7 +493,7 @@ export function GameModal({
               className={`tab-btn ${tab === "launch" ? "active" : ""}`}
               onClick={() => setTab("launch")}
             >
-              Ejecutable ({game.candidates.length})
+              Executable ({game.candidates.length})
             </button>
             <button
               type="button"
@@ -502,7 +502,7 @@ export function GameModal({
               className={`tab-btn ${tab === "cover" ? "active" : ""}`}
               onClick={() => setTab("cover")}
             >
-              Carátula
+              Cover
             </button>
             <button
               type="button"
@@ -511,7 +511,7 @@ export function GameModal({
               className={`tab-btn ${tab === "info" ? "active" : ""}`}
               onClick={() => setTab("info")}
             >
-              Detalles
+              Details
             </button>
           </div>
 
@@ -519,11 +519,11 @@ export function GameModal({
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="inline-row" style={{ justifyContent: "space-between" }}>
                 <span style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-                  Selecciona el ejecutable o launcher que prefieras usar:
+                  Select the executable or launcher you prefer to use:
                 </span>
                 <button type="button" className="btn" onClick={handleBrowseExe}>
                   <FolderOpen size={14} />
-                  Elegir otro .exe…
+                  Browse .exe...
                 </button>
               </div>
 
@@ -552,20 +552,20 @@ export function GameModal({
                 </div>
               ) : (
                 <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
-                  No se detectó ningún ejecutable en esta carpeta. Puedes elegir uno
-                  manualmente arriba.
+                  No executable was detected in this folder. You can choose one manually
+                  above.
                 </div>
               )}
 
               <div className="field">
-                <label htmlFor="launch-args">Argumentos de lanzamiento (opcional)</label>
+                <label htmlFor="launch-args">Launch arguments (optional)</label>
                 <div className="inline-row">
                   <input
                     id="launch-args"
                     className="input"
                     value={launchArgs}
                     onChange={(e) => setLaunchArgs(e.target.value)}
-                    placeholder="ej. --fullscreen"
+                    placeholder="e.g. --fullscreen"
                   />
                   <button
                     type="button"
@@ -573,7 +573,7 @@ export function GameModal({
                     onClick={() => saveFields()}
                     disabled={isSaving}
                   >
-                    Guardar
+                    Save
                   </button>
                 </div>
               </div>
@@ -583,7 +583,7 @@ export function GameModal({
           {tab === "cover" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="field">
-                <label htmlFor="cover-query">Nombre para buscar carátula</label>
+                <label htmlFor="cover-query">Cover search title</label>
                 <div className="inline-row">
                   <input
                     id="cover-query"
@@ -593,7 +593,7 @@ export function GameModal({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleSearchCovers();
                     }}
-                    placeholder="Nombre original del juego"
+                    placeholder="Original game title"
                   />
                   <button
                     type="button"
@@ -615,7 +615,7 @@ export function GameModal({
                     disabled={isSearchingCovers}
                   >
                     <Search size={15} className={isSearchingCovers ? "spin" : ""} />
-                    Buscar opciones
+                    Search options
                   </button>
                 </div>
               </div>
@@ -623,18 +623,18 @@ export function GameModal({
               <div className="inline-row" style={{ flexWrap: "wrap" }}>
                 <button type="button" className="btn" onClick={handlePickLocalCover}>
                   <Upload size={14} />
-                  Subir imagen local
+                  Upload local image
                 </button>
                 {game.coverPath && (
                   <button type="button" className="btn btn-danger" onClick={handleRemoveCover}>
                     <Trash2 size={14} />
-                    Quitar carátula
+                    Remove cover
                   </button>
                 )}
               </div>
 
               <div className="field">
-                <label htmlFor="cover-url">O descargar desde una URL directa</label>
+                <label htmlFor="cover-url">Or download from a direct URL</label>
                 <div className="inline-row">
                   <input
                     id="cover-url"
@@ -650,7 +650,7 @@ export function GameModal({
                     onClick={() => handlePickCoverUrl(customUrl.trim(), "URL")}
                   >
                     <Link2 size={14} />
-                    Aplicar URL
+                    Apply URL
                   </button>
                 </div>
               </div>
@@ -664,7 +664,7 @@ export function GameModal({
                       marginBottom: 8,
                     }}
                   >
-                    Haz clic en una carátula para guardarla localmente:
+                    Click a cover to save it locally:
                   </div>
                   <div className="cover-results-grid">
                     {coverResults.map((c) => (
@@ -702,8 +702,8 @@ export function GameModal({
                   }}
                 >
                   <ImageIcon size={15} />
-                  Busca opciones en IMDb, Steam, Wikipedia y SteamGridDB (si añades tu API key en
-                  Ajustes).
+                  Search options across IMDb, Steam, Wikipedia, and SteamGridDB (if you add
+                  your API key in Settings).
                 </div>
               )}
             </div>
@@ -712,7 +712,7 @@ export function GameModal({
           {tab === "info" && (
             <div className="field-grid">
               <div className="field">
-                <label htmlFor="edit-title">Título visible</label>
+                <label htmlFor="edit-title">Display title</label>
                 <input
                   id="edit-title"
                   className="input"
@@ -721,7 +721,7 @@ export function GameModal({
                 />
               </div>
               <div className="field">
-                <label htmlFor="edit-platform">Plataforma original</label>
+                <label htmlFor="edit-platform">Original platform</label>
                 <input
                   id="edit-platform"
                   className="input"
@@ -731,34 +731,34 @@ export function GameModal({
                 />
               </div>
               <div className="field full">
-                <label htmlFor="edit-tags">Etiquetas (separadas por coma)</label>
+                <label htmlFor="edit-tags">Tags (comma-separated)</label>
                 <input
                   id="edit-tags"
                   className="input"
                   value={tagsText}
                   onChange={(e) => setTagsText(e.target.value)}
-                  placeholder="acción, multijugador, 60fps"
+                  placeholder="action, multiplayer, 60fps"
                 />
               </div>
               <div className="field full">
-                <label htmlFor="edit-synopsis">Sinopsis</label>
+                <label htmlFor="edit-synopsis">Synopsis</label>
                 <textarea
                   id="edit-synopsis"
                   className="textarea"
                   value={synopsis}
                   onChange={(e) => setSynopsis(e.target.value)}
-                  placeholder="Descripción breve del juego (se descarga automáticamente)..."
+                  placeholder="Short game description (fetched automatically)..."
                   style={{ minHeight: 92 }}
                 />
               </div>
               <div className="field full">
-                <label htmlFor="edit-notes">Notas</label>
+                <label htmlFor="edit-notes">Notes</label>
                 <textarea
                   id="edit-notes"
                   className="textarea"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Configuración recomendada, mods, controles..."
+                  placeholder="Recommended settings, mods, controls..."
                 />
               </div>
               <div className="field full" style={{ flexDirection: "row", justifyContent: "flex-end" }}>
@@ -768,7 +768,7 @@ export function GameModal({
                   onClick={() => saveFields()}
                   disabled={isSaving}
                 >
-                  Guardar cambios
+                  Save changes
                 </button>
               </div>
             </div>

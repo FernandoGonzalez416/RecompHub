@@ -14,7 +14,7 @@ fn build_client() -> Result<reqwest::Client, String> {
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(|e| format!("Error creando cliente HTTP: {}", e))
+        .map_err(|e| format!("Failed to create HTTP client: {}", e))
 }
 
 /// Performs a GET request returning JSON, with gentle retry/backoff on HTTP 429.
@@ -564,7 +564,7 @@ pub async fn auto_download_best_cover(
 ) -> Result<(String, String), String> {
     let candidates = search_covers(query, steamgriddb_api_key, platform, folder_name).await?;
     if candidates.is_empty() {
-        return Err(format!("No se encontró carátula para \"{}\".", query));
+        return Err(format!("No cover art found for \"{}\".", query));
     }
 
     // Respect IMDb era/version ranking first (so Switch 2 Ocarina 2026 & Switch Link's Awakening 2019 win!)
@@ -586,7 +586,7 @@ pub async fn auto_download_best_cover(
     }
 
     Err(if last_err.is_empty() {
-        "No se pudo descargar ninguna carátula.".to_string()
+        "Could not download any cover art.".to_string()
     } else {
         last_err
     })
@@ -600,7 +600,7 @@ pub async fn download_cover_to_disk(game_id: &str, url: &str) -> Result<String, 
         let resp = match client.get(url).send().await {
             Ok(r) => r,
             Err(e) => {
-                last_err = format!("Error descargando imagen: {}", e);
+                last_err = format!("Error downloading image: {}", e);
                 tokio::time::sleep(Duration::from_millis(450 * (attempt + 1))).await;
                 continue;
             }
@@ -614,13 +614,13 @@ pub async fn download_cover_to_disk(game_id: &str, url: &str) -> Result<String, 
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(2)
                 .min(8);
-            last_err = "HTTP 429 al descargar carátula".to_string();
+            last_err = "HTTP 429 while downloading cover art".to_string();
             tokio::time::sleep(Duration::from_secs(wait_secs)).await;
             continue;
         }
 
         if !resp.status().is_success() {
-            return Err(format!("HTTP {} al descargar carátula", resp.status()));
+            return Err(format!("HTTP {} while downloading cover art", resp.status()));
         }
 
         let content_type = resp
@@ -631,17 +631,17 @@ pub async fn download_cover_to_disk(game_id: &str, url: &str) -> Result<String, 
 
         if let Some(ct) = content_type.as_deref() {
             if !ct.starts_with("image/") && !ct.contains("octet-stream") {
-                return Err("La URL no devolvió una imagen válida.".to_string());
+                return Err("The URL did not return a valid image.".to_string());
             }
         }
 
         let bytes = resp
             .bytes()
             .await
-            .map_err(|e| format!("Error leyendo bytes de imagen: {}", e))?;
+            .map_err(|e| format!("Error reading image bytes: {}", e))?;
 
         if bytes.len() < 1024 {
-            return Err("La imagen descargada es demasiado pequeña.".to_string());
+            return Err("Downloaded image is too small.".to_string());
         }
 
         let ext = sanitize_extension(url, content_type.as_deref());
@@ -651,13 +651,13 @@ pub async fn download_cover_to_disk(game_id: &str, url: &str) -> Result<String, 
         let dest = covers_dir().join(format!("{}.{}.{}", game_id, stamp, ext));
         fs::write(&dest, &bytes)
             .await
-            .map_err(|e| format!("Error guardando carátula en disco: {}", e))?;
+            .map_err(|e| format!("Error saving cover to disk: {}", e))?;
 
         return Ok(dest.to_string_lossy().to_string());
     }
 
     Err(if last_err.is_empty() {
-        "No se pudo descargar la imagen.".to_string()
+        "Could not download the image.".to_string()
     } else {
         last_err
     })
@@ -703,12 +703,12 @@ async fn search_steamgriddb(
         .get("data")
         .and_then(|d| d.as_array())
         .and_then(|arr| arr.first())
-        .ok_or_else(|| "Sin resultados en SteamGridDB".to_string())?;
+        .ok_or_else(|| "No results in SteamGridDB".to_string())?;
 
     let sgdb_id = first
         .get("id")
         .and_then(|v| v.as_u64())
-        .ok_or_else(|| "ID inválido".to_string())?;
+        .ok_or_else(|| "Invalid ID".to_string())?;
     let game_name = first
         .get("name")
         .and_then(|v| v.as_str())

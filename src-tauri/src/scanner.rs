@@ -609,7 +609,7 @@ fn collect_candidates_in_folder(folder: &Path, folder_name: &str) -> Vec<Executa
                     let score = 190 - (depth as i32 * 10) + if resolved { 15 } else { 0 };
                     candidates.push(ExecutableCandidate {
                         path: target,
-                        label: format!("Acceso directo: {}", rel_path),
+                        label: format!("Shortcut: {}", rel_path),
                         kind: "shortcut".to_string(),
                         score,
                         args,

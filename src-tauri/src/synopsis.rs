@@ -9,7 +9,7 @@ fn build_client() -> Result<reqwest::Client, String> {
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(|e| format!("Error creando cliente HTTP: {}", e))
+        .map_err(|e| format!("Failed to create HTTP client: {}", e))
 }
 
 async fn get_json_with_retry(client: &reqwest::Client, url: &str) -> Result<Value, String> {
@@ -47,8 +47,8 @@ async fn get_json_with_retry(client: &reqwest::Client, url: &str) -> Result<Valu
 }
 
 /// Fetches concise, clean video game synopses for many games at once.
-/// Primary source: Spanish Wikipedia (`es.wikipedia.org`).
-/// Fallback: English Wikipedia (`en.wikipedia.org`) for titles not yet in Spanish.
+/// Primary source: English Wikipedia (`en.wikipedia.org`).
+/// Fallback: Spanish Wikipedia (`es.wikipedia.org`).
 /// Returns `HashMap<game_id, (synopsis_text, lang_code)>`.
 pub async fn batch_lookup_synopses(
     queries: &[(String, String)], // (game_id, query)
@@ -61,13 +61,13 @@ pub async fn batch_lookup_synopses(
         return results;
     };
 
-    // Pass 1: Spanish Wikipedia
-    let es_hits = fetch_batch_for_lang(&client, "es", "videojuego", queries).await;
-    for (id, text) in es_hits {
-        results.insert(id, (text, "ES".to_string()));
+    // Pass 1: English Wikipedia
+    let en_hits = fetch_batch_for_lang(&client, "en", "video game", queries).await;
+    for (id, text) in en_hits {
+        results.insert(id, (text, "EN".to_string()));
     }
 
-    // Pass 2: English Wikipedia only for missing games
+    // Pass 2: Spanish Wikipedia only for missing games
     let missing: Vec<(String, String)> = queries
         .iter()
         .filter(|(id, _)| !results.contains_key(id))
@@ -75,9 +75,9 @@ pub async fn batch_lookup_synopses(
         .collect();
 
     if !missing.is_empty() {
-        let en_hits = fetch_batch_for_lang(&client, "en", "video game", &missing).await;
-        for (id, text) in en_hits {
-            results.insert(id, (text, "EN".to_string()));
+        let es_hits = fetch_batch_for_lang(&client, "es", "videojuego", &missing).await;
+        for (id, text) in es_hits {
+            results.insert(id, (text, "ES".to_string()));
         }
     }
 
@@ -87,13 +87,13 @@ pub async fn batch_lookup_synopses(
 pub async fn fetch_single_synopsis(query: &str) -> Result<(String, String), String> {
     let q = query.trim();
     if q.is_empty() {
-        return Err("El título de búsqueda está vacío.".to_string());
+        return Err("Search title is empty.".to_string());
     }
     let single = vec![("single".to_string(), q.to_string())];
     let map = batch_lookup_synopses(&single).await;
     map.get("single")
         .cloned()
-        .ok_or_else(|| format!("No se encontró sinopsis para \"{}\".", q))
+        .ok_or_else(|| format!("No synopsis found for \"{}\".", q))
 }
 
 async fn fetch_batch_for_lang(

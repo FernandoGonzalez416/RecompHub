@@ -32,9 +32,9 @@ function getPalette(seed: string) {
 }
 
 function getStatusLabel(status: GameEntry["status"]) {
-  if (status === "ready") return "Listo";
+  if (status === "ready") return "Ready";
   if (status === "setup_only") return "Setup";
-  return "Incompleto";
+  return "Incomplete";
 }
 
 export const GameCard = memo(function GameCard({
@@ -90,7 +90,7 @@ export const GameCard = memo(function GameCard({
               />
               <img
                 src={coverUrl}
-                alt={`Carátula de ${game.title}`}
+                alt={`Cover art for ${game.title}`}
                 className="card-cover-img contain"
                 onError={() => setImgError(true)}
               />
@@ -98,7 +98,7 @@ export const GameCard = memo(function GameCard({
           ) : (
             <img
               src={coverUrl}
-              alt={`Carátula de ${game.title}`}
+              alt={`Cover art for ${game.title}`}
               className="card-cover-img"
               onLoad={(e) => {
                 const img = e.currentTarget;
@@ -130,12 +130,12 @@ export const GameCard = memo(function GameCard({
         <div className="card-top-badges">
           <span className={`status-dot-pill ${isRunning ? "running" : ""}`}>
             <span className={`dot dot-${isRunning ? "running" : game.status}`} />
-            {isRunning ? "Jugando" : getStatusLabel(game.status)}
+            {isRunning ? "Playing" : getStatusLabel(game.status)}
           </span>
           <button
             type="button"
             className={`fav-btn ${game.isFavorite ? "is-fav" : ""}`}
-            aria-label={game.isFavorite ? "Quitar de favoritos" : "Marcar favorito"}
+            aria-label={game.isFavorite ? "Remove from favorites" : "Add to favorites"}
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavorite(game);
@@ -156,7 +156,7 @@ export const GameCard = memo(function GameCard({
               }}
             >
               <Square size={14} fill="currentColor" />
-              Detener
+              Stop
             </button>
           ) : game.status === "ready" && game.executablePath ? (
             <button
@@ -168,7 +168,7 @@ export const GameCard = memo(function GameCard({
               }}
             >
               <Play size={15} fill="currentColor" />
-              Jugar
+              Play
             </button>
           ) : (
             <button
@@ -180,7 +180,7 @@ export const GameCard = memo(function GameCard({
               }}
             >
               <SlidersHorizontal size={15} />
-              Configurar
+              Configure
             </button>
           )}
         </div>

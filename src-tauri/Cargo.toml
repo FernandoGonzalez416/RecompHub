@@ -1,7 +1,7 @@
 [package]
 name = "recomp-hub"
 version = "0.1.0"
-description = "Lanzador rápido y visual para ports y recompilaciones de PC"
+description = "Fast, lightweight desktop launcher for PC game ports and recompilations"
 authors = ["RecompHub"]
 edition = "2021"
 
