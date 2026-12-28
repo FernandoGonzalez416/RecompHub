@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Frontend build
+dist/
+
+# Tauri / Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Portable release artifacts & personal data
+dist-portable/
+RecompHub-Portable/
+*.zip
+data/
+portable.txt
+library.json
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/

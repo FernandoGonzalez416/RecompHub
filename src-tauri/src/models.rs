@@ -1,0 +1,149 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GameStatus {
+    Ready,
+    SetupOnly,
+    Incomplete,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutableCandidate {
+    pub path: String,
+    pub label: String,
+    pub kind: String, // "shortcut" | "launcher" | "game" | "script" | "setup"
+    pub score: i32,
+    pub args: Option<String>,
+    pub working_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameEntry {
+    pub id: String,
+    pub folder_name: String,
+    pub folder_path: String,
+    pub root_folder: String,
+    pub title: String,
+    pub search_query: String,
+    pub platform: Option<String>,
+    pub status: GameStatus,
+    pub executable_path: Option<String>,
+    pub working_dir: Option<String>,
+    pub launch_args: String,
+    pub is_custom_executable: bool,
+    pub candidates: Vec<ExecutableCandidate>,
+    pub cover_path: Option<String>,
+    pub cover_source: Option<String>,
+    pub is_favorite: bool,
+    pub is_hidden: bool,
+    pub play_count: u32,
+    pub last_played: Option<String>,
+    pub tags: Vec<String>,
+    pub notes: String,
+    #[serde(default)]
+    pub synopsis: Option<String>,
+    #[serde(default)]
+    pub synopsis_lang: Option<String>,
+    pub detected_version: Option<String>,
+    pub folder_size_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppConfig {
+    pub scan_folders: Vec<String>,
+    pub steamgriddb_api_key: String,
+    pub show_incomplete: bool,
+    pub show_hidden: bool,
+    pub auto_fetch_covers: bool,
+    #[serde(default)]
+    pub auto_scan_on_start: bool,
+    pub sort_by: String, // "title" | "recent" | "most_played" | "status"
+    pub card_size: String, // "compact" | "normal" | "large"
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            scan_folders: Vec::new(),
+            steamgriddb_api_key: String::new(),
+            show_incomplete: false,
+            show_hidden: false,
+            auto_fetch_covers: true,
+            auto_scan_on_start: false,
+            sort_by: "title".to_string(),
+            card_size: "normal".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub is_portable: bool,
+    pub data_dir: String,
+    pub covers_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryData {
+    pub config: AppConfig,
+    pub games: Vec<GameEntry>,
+    pub last_scan: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanSummary {
+    pub total_found: usize,
+    pub ready_count: usize,
+    pub setup_count: usize,
+    pub incomplete_count: usize,
+    pub new_games: usize,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverCandidate {
+    pub url: String,
+    pub thumb_url: String,
+    pub source: String, // "SteamGridDB" | "Steam" | "Wikipedia" | "Wikimedia"
+    pub title: String,
+    pub is_vertical: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverBatchProgress {
+    pub current: usize,
+    pub total: usize,
+    pub game_id: String,
+    pub game_title: String,
+    pub success: bool,
+    pub cover_path: Option<String>,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateGamePayload {
+    pub id: String,
+    pub title: Option<String>,
+    pub search_query: Option<String>,
+    pub platform: Option<String>,
+    pub executable_path: Option<String>,
+    pub working_dir: Option<String>,
+    pub launch_args: Option<String>,
+    pub is_custom_executable: Option<bool>,
+    pub is_favorite: Option<bool>,
+    pub is_hidden: Option<bool>,
+    pub tags: Option<Vec<String>>,
+    pub notes: Option<String>,
+    pub synopsis: Option<String>,
+    pub synopsis_lang: Option<String>,
+}
