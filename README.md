@@ -28,13 +28,15 @@ When you keep multiple native PC ports and static recompilations spread across d
 
 - **Smart executable and shortcut detection**
   - Native Rust parser for Windows `.lnk` (MS-SHLLINK) and `.url` shortcuts without spawning PowerShell.
-  - Scoring engine that picks the right launcher or game executable regardless of folder layout (`port\`, `Port\`, `Recomp\`, versioned subfolders, or executables inside `game\`).
-  - Automatically ignores helper folders (`backup`, `saves`, `logs`, `dump`, `update`, `pkg`, etc.) and build/runtime utilities (`crashpad`, `unins*`, `zig`, `python`, `ninja`, `glslang`, `hactool`, `xdelta`, `*gen.exe`, etc.).
+  - Prioritized BFS scoring engine (up to depth 4) that discovers the right launcher or game executable across arbitrary layouts (`port\`, `Port\`, `Recomp\`, nested zip extractions, or fallback subdirs like `game\`, `app\`, `program\`, `install\`, `client\`).
+  - Automatically ignores helper folders (`backup`, `saves`, `logs`, `dump`, `update`, `pkg`, `romfs`, `movies`, `shaders`, `node_modules`, etc.) and build/runtime utilities (`crashpad`, `unitycrashhandler`, `ueprereqsetup`, `qtwebengineprocess`, `unins*`, `zig`, `python`, `ninja`, `glslang`, `hactool`, `xdelta`, `*gen.exe`, etc.).
+  - Infers clean game titles from Windows PE `ProductName` / `FileDescription` metadata or executable names when folders have generic names (e.g. `New folder`, `port`, `release`), strips bracketed release tags (`[0100...]`, `(USA)`, `(Update ...)`), and applies proper title casing.
   - Supports both **multi-game collection folders** and **standalone single-port folders**, and lets you combine as many paths as you want.
   - Keeps all discovered candidates per game so you can switch executables in one click (or browse for any `.exe` manually).
 
-- **Automatic cover art and synopses**
-  - Fetches vertical posters with zero setup or API keys (**IMDb** with release-year/platform disambiguation, strict **Steam Store** matching, and **Wikipedia** fallback).
+- **Automatic cover art, canonical titles, and synopses**
+  - Fetches vertical posters with zero setup or API keys (**IMDb** with release-year/platform disambiguation, strict **Steam Store** matching, and **Wikipedia** fallback), preferring square/vertical box art over wide banners.
+  - Automatically updates uncustomized display titles to the official canonical name returned by IMDb/Wikipedia while preserving any title edited manually.
   - Optional **SteamGridDB** API key support in **Settings**, plus visual search results, direct URL download, and local image upload.
   - Infers the original console/platform to match the right edition and cover (for example modern remakes vs. original releases).
   - Automatically fetches **game synopses** from Wikipedia (English first, Spanish fallback) with expandable preview and manual editing.

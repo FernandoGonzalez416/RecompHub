@@ -27,6 +27,8 @@ pub struct GameEntry {
     pub folder_path: String,
     pub root_folder: String,
     pub title: String,
+    #[serde(default)]
+    pub is_custom_title: bool,
     pub search_query: String,
     pub platform: Option<String>,
     pub status: GameStatus,

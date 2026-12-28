@@ -160,7 +160,12 @@ export default function App() {
             ...prev,
             games: prev.games.map((g) =>
               g.id === p.gameId
-                ? { ...g, coverPath: p.coverPath, coverSource: p.source }
+                ? {
+                    ...g,
+                    title: p.gameTitle || g.title,
+                    coverPath: p.coverPath,
+                    coverSource: p.source,
+                  }
                 : g
             ),
           };

@@ -562,14 +562,25 @@ pub async fn search_covers(
     Ok(results)
 }
 
-/// Automatically downloads the single best cover art for a game into disk cache.
+/// Strips trailing `(2024)` / `(video game)` qualifiers from a matched cover candidate
+/// to produce a clean canonical display title (e.g. `"The Legend of Zelda: Echoes of Wisdom"`).
+pub fn canonical_title(raw: &str) -> String {
+    static QUAL_RE: OnceLock<Regex> = OnceLock::new();
+    let re = QUAL_RE.get_or_init(|| {
+        Regex::new(r"(?i)\s*\((?:\d{4}|video game|videojuego)\)\s*$").unwrap()
+    });
+    re.replace(raw.trim(), "").trim().to_string()
+}
+
+/// Automatically downloads the single best cover art for a game into disk cache,
+/// returning `(saved_path, source, canonical_official_title)`.
 pub async fn auto_download_best_cover(
     game_id: &str,
     query: &str,
     steamgriddb_api_key: &str,
     platform: Option<&str>,
     folder_name: &str,
-) -> Result<(String, String), String> {
+) -> Result<(String, String, Option<String>), String> {
     let candidates = search_covers(query, steamgriddb_api_key, platform, folder_name).await?;
     if candidates.is_empty() {
         return Err(format!("No cover art found for \"{}\".", query));
@@ -592,7 +603,15 @@ pub async fn auto_download_best_cover(
     let mut last_err = String::new();
     for candidate in ranked.into_iter().take(4) {
         match download_cover_to_disk(game_id, &candidate.url).await {
-            Ok(path) => return Ok((path, candidate.source)),
+            Ok(path) => {
+                let official = if matches!(candidate.source.as_str(), "IMDb" | "Wikipedia") {
+                    let c = canonical_title(&candidate.title);
+                    if c.len() >= 2 { Some(c) } else { None }
+                } else {
+                    None
+                };
+                return Ok((path, candidate.source, official));
+            }
             Err(e) => last_err = e,
         }
     }

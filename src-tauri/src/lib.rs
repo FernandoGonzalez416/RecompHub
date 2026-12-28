@@ -248,6 +248,9 @@ fn update_game(payload: UpdateGamePayload, state: State<AppState>) -> Result<Gam
     if let Some(title) = payload.title {
         let t = title.trim();
         if !t.is_empty() {
+            if t != game.title {
+                game.is_custom_title = true;
+            }
             game.title = t.to_string();
         }
     }
@@ -436,7 +439,7 @@ async fn fetch_single_cover(id: String, state: State<'_, AppState>) -> Result<Ga
         )
     };
 
-    let (saved_path, source) = covers::auto_download_best_cover(
+    let (saved_path, source, official_title) = covers::auto_download_best_cover(
         &id,
         &query,
         &api_key,
@@ -453,6 +456,12 @@ async fn fetch_single_cover(id: String, state: State<'_, AppState>) -> Result<Ga
         .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some(source);
+    if !game.is_custom_title {
+        if let Some(official) = official_title {
+            game.title = official.clone();
+            game.search_query = official;
+        }
+    }
     let cloned = game.clone();
     storage::save_library(&guard)?;
     Ok(cloned)
@@ -539,18 +548,34 @@ async fn fetch_missing_covers(
         let outcome = match chosen {
             Some(cand) => covers::download_cover_to_disk(&id, &cand.url)
                 .await
-                .map(|p| (p, cand.source)),
+                .map(|p| {
+                    let official = if matches!(cand.source.as_str(), "IMDb" | "Wikipedia") {
+                        let c = covers::canonical_title(&cand.title);
+                        if c.len() >= 2 { Some(c) } else { None }
+                    } else {
+                        None
+                    };
+                    (p, cand.source, official)
+                }),
             None => Err("No exact match".to_string()),
         };
 
         match outcome {
-            Ok((saved_path, source)) => {
+            Ok((saved_path, source, official_title)) => {
                 downloaded += 1;
+                let mut resolved_display_title = title.clone();
                 {
                     let mut guard = state.library.lock().unwrap();
                     if let Some(game) = guard.games.iter_mut().find(|g| g.id == id) {
                         game.cover_path = Some(saved_path.clone());
                         game.cover_source = Some(source.clone());
+                        if !game.is_custom_title {
+                            if let Some(official) = official_title {
+                                game.title = official.clone();
+                                game.search_query = official.clone();
+                                resolved_display_title = official;
+                            }
+                        }
                     }
                     let _ = storage::save_library(&guard);
                 }
@@ -560,7 +585,7 @@ async fn fetch_missing_covers(
                         current: idx + 1,
                         total,
                         game_id: id,
-                        game_title: title,
+                        game_title: resolved_display_title,
                         success: true,
                         cover_path: Some(saved_path),
                         source: Some(source),

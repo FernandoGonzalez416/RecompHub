@@ -49,12 +49,32 @@ const SKIP_SUBDIRS: &[&str] = &[
     "resources",
     "build-cache",
     "obj",
+    "intermediates",
+    "node_modules",
     ".git",
     "userdata",
     "cache",
     "replays",
     "shaders",
+    "shader-cache",
     "upscalers",
+    "romfs",
+    "exefs",
+    "movies",
+    "movie",
+    "video",
+    "videos",
+    "audio",
+    "sound",
+    "textures",
+    "texture",
+    "llvm",
+    "redist",
+    "_commonredist",
+    "directx",
+    "installers",
+    "temp",
+    "tmp",
     "odysseygen",
     "miirendering",
     "ocarina",
@@ -62,12 +82,33 @@ const SKIP_SUBDIRS: &[&str] = &[
     "mkw 1.8.0 update",
 ];
 
+const PRIORITY_SUBDIRS: &[&str] = &[
+    "port",
+    "recomp",
+    "launcher",
+    "release",
+    "dist",
+    "windows",
+    "win64",
+    "win32",
+    "x64",
+    "play",
+];
+
 const NOISE_EXE_PATTERNS: &[&str] = &[
     "crashpad",
+    "crashreporter",
+    "unitycrashhandler",
+    "ueprereqsetup",
+    "qtwebengineprocess",
+    "chrome_elf",
+    "cefsimple",
+    "squirrel",
     "unins",
     "vc_redist",
     "vcredist",
     "dxsetup",
+    "dxwebsetup",
     "elevate",
     "extract-xiso",
     "-probe",
@@ -91,6 +132,7 @@ const NOISE_EXE_PATTERNS: &[&str] = &[
     "createdump",
     "dotnet.exe",
     "updater",
+    "patcher",
     "report-tool",
     "xdelta",
     "hactool",
@@ -222,6 +264,7 @@ pub fn scan_all_folders(
                         folder_path: path.to_string_lossy().to_string(),
                         root_folder: root.clone(),
                         title: clean_title,
+                        is_custom_title: false,
                         search_query,
                         platform,
                         status: GameStatus::Ready,
@@ -304,14 +347,27 @@ fn process_game_folder(
         None => (None, None, String::new()),
     };
 
-    let (refined_title, refined_query, refined_platform) =
+    let (mut refined_title, mut refined_query, refined_platform) =
         refine_metadata_from_contents(path, file_name);
+
+    // If the folder itself has a generic name (e.g. "New folder", "port", "release", "win64"),
+    // infer a meaningful title from the best executable's PE metadata or filename.
+    if is_generic_folder_name(file_name) {
+        if let Some(best) = candidates.first() {
+            let inferred = infer_title_from_candidate(best);
+            if let Some(clean) = inferred {
+                refined_title = clean.clone();
+                refined_query = clean;
+            }
+        }
+    }
 
     if let Some(mut prev) = existing_by_path.remove(&key) {
         prev.candidates = candidates;
         prev.detected_version = detected_version.or(prev.detected_version);
 
-        // Upgrade previously misclassified default platform or generic title when contents reveal a better one
+        // Upgrade previously misclassified default platform or generic/shortened title
+        // ONLY when the user has not manually customized the title.
         let detected_plat =
             refined_platform.or_else(|| detect_platform_from_files(path, file_name));
         if let Some(dp) = detected_plat {
@@ -324,12 +380,19 @@ fn process_game_folder(
                 prev.platform = Some(dp);
             }
         }
-        if file_name.eq_ignore_ascii_case("dk") && prev.title == "Donkey Kong" && refined_title != "Donkey Kong" {
-            prev.title = refined_title;
-            prev.search_query = refined_query;
-        } else if prev.title.to_lowercase().starts_with("zelda ") && refined_title.to_lowercase().starts_with("the legend of zelda:") {
-            prev.title = refined_title;
-            prev.search_query = refined_query;
+        if !prev.is_custom_title {
+            let prev_lower = prev.title.to_lowercase();
+            let should_upgrade_title = (file_name.eq_ignore_ascii_case("dk")
+                && prev.title == "Donkey Kong"
+                && refined_title != "Donkey Kong")
+                || is_generic_folder_name(&prev.title)
+                || (prev_lower.starts_with("zelda ")
+                    && refined_title.to_lowercase().starts_with("the legend of zelda:"))
+                || (prev_lower.contains(" of ") && prev.title.contains(" Of "));
+            if should_upgrade_title && !refined_title.is_empty() {
+                prev.title = refined_title;
+                prev.search_query = refined_query;
+            }
         }
 
         let custom_still_exists = prev.is_custom_executable
@@ -371,6 +434,7 @@ fn process_game_folder(
             folder_path: path.to_string_lossy().to_string(),
             root_folder: root.to_string(),
             title: refined_title,
+            is_custom_title: false,
             search_query: refined_query,
             platform: resolved_platform,
             status,
@@ -533,14 +597,15 @@ fn collect_candidates_in_folder(folder: &Path, folder_name: &str) -> Vec<Executa
     // Tokenize folder name for matching score
     let folder_tokens = extract_tokens(folder_name);
 
-    // Breadth-first search with depth limit 3 so top-level ports/launchers are found instantly
+    // Prioritized breadth-first search with depth limit 4 so nested zip extractions
+    // (`Game\Game-v1.0-win64\Game-v1.0-win64\port\game.exe`) are still discovered instantly.
     let mut queue: std::collections::VecDeque<(PathBuf, usize)> = std::collections::VecDeque::new();
     queue.push_back((folder.to_path_buf(), 0));
     let mut visited_dirs = 0usize;
 
     while let Some((dir, depth)) = queue.pop_front() {
         visited_dirs += 1;
-        if visited_dirs > 45 {
+        if visited_dirs > 85 {
             break;
         }
 
@@ -563,8 +628,12 @@ fn collect_candidates_in_folder(folder: &Path, folder_name: &str) -> Vec<Executa
             let lower_file = file_name.to_lowercase();
 
             if file_type.is_dir() {
-                if depth < 3 && !should_skip_subdir(&lower_file) {
-                    queue.push_back((path, depth + 1));
+                if depth < 4 && !should_skip_subdir(&lower_file) {
+                    if is_priority_subdir(&lower_file) {
+                        queue.push_front((path, depth + 1));
+                    } else {
+                        queue.push_back((path, depth + 1));
+                    }
                 }
                 continue;
             }
@@ -739,10 +808,11 @@ fn collect_candidates_in_folder(folder: &Path, folder_name: &str) -> Vec<Executa
         }
     }
 
-    // Fallback pass: some PC-native / definitive-edition ports install executables inside `game\` or `juego\`
-    // (e.g. `Silent Hill 3\game\SH3DE_Launcher.exe`). Only inspect them if the main scan found nothing.
+    // Fallback pass: some PC-native / definitive-edition ports install executables inside
+    // `game\`, `juego\`, `app\`, `program\`, `install\`, or `client\`.
+    // Only inspect them if the main scan found nothing.
     if candidates.is_empty() {
-        for sub in ["game", "Juego"] {
+        for sub in ["game", "Juego", "app", "program", "install", "client"] {
             let sub_path = folder.join(sub);
             if !sub_path.is_dir() {
                 continue;
@@ -982,15 +1052,21 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
         }
     }
 
-    // Generic smart cleanup for any other user folder
+    // Generic smart cleanup for any other user folder:
+    // 1. Strip bracketed/parenthesized release metadata ([010093801237C800], (USA), (NSP), (Update 1.4.0), etc.)
+    static BRACKET_RE: OnceLock<Regex> = OnceLock::new();
+    let bracket_re = BRACKET_RE.get_or_init(|| {
+        Regex::new(r"(?i)\s*(\[[^\]]*\]|\((?:usa|eur|europe|jpn|japan|world|en|es|nsp|xci|nsz|iso|pkg|base game|update[^)]*|dlc[^)]*|rev\s*\d+|v?\d+\.\d+[^)]*|beta|alpha|pc|windows|win\d+|x64|x86[^)]*)\))").unwrap()
+    });
+    // 2. Strip trailing port/build/version suffixes
     static CLEAN_RE: OnceLock<Regex> = OnceLock::new();
     let re = CLEAN_RE.get_or_init(|| {
-        Regex::new(r"(?i)[-_\s]*(recomp|pc[-_\s]?port|windows|win32|win64|x64|x86_64|x86|v?\d+\.\d+(?:\.\d+)?|beta|alpha|nightly.*|old)$").unwrap()
+        Regex::new(r"(?i)[-_\s]*(recomp(?:iled)?|decomp(?:iled)?|pc[-_\s]?port|port|portable|windows|win32|win64|x64|x86_64|x86|v?\d+\.\d+(?:\.\d+)?|beta|alpha|hotfix|nightly.*|old|release)$").unwrap()
     });
 
-    let mut cleaned = raw_name.trim().to_string();
-    for _ in 0..5 {
-        let next = re.replace_all(&cleaned, "").trim().to_string();
+    let mut cleaned = bracket_re.replace_all(raw_name.trim(), " ").to_string();
+    for _ in 0..6 {
+        let next = re.replace_all(&cleaned, "").trim().trim_end_matches(['-', '_', ' ']).to_string();
         if next == cleaned {
             break;
         }
@@ -1012,17 +1088,7 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
         spaced.push(c);
     }
 
-    let title = spaced
-        .split_whitespace()
-        .map(|w| {
-            let mut cs = w.chars();
-            match cs.next() {
-                None => String::new(),
-                Some(first) => first.to_uppercase().collect::<String>() + cs.as_str(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
+    let title = format_title_case(&spaced);
 
     let final_title = if title.is_empty() {
         raw_name.to_string()
@@ -1031,6 +1097,214 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
     };
 
     (final_title.clone(), final_title, None)
+}
+
+fn is_priority_subdir(lower_name: &str) -> bool {
+    PRIORITY_SUBDIRS
+        .iter()
+        .any(|p| lower_name == *p || lower_name.starts_with(&format!("{}-", p)) || lower_name.starts_with(&format!("{}_", p)))
+}
+
+fn is_generic_folder_name(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    matches!(
+        lower.as_str(),
+        "" | "port"
+            | "ports"
+            | "game"
+            | "games"
+            | "recomp"
+            | "release"
+            | "build"
+            | "dist"
+            | "bin"
+            | "win64"
+            | "win32"
+            | "windows"
+            | "x64"
+            | "launcher"
+            | "app"
+            | "new folder"
+            | "nueva carpeta"
+    )
+}
+
+/// Applies clean English title casing, keeping minor words lowercase unless
+/// they start the title or immediately follow `:` or `-`.
+fn format_title_case(input: &str) -> String {
+    let words: Vec<&str> = input.split_whitespace().collect();
+    let mut out = Vec::with_capacity(words.len());
+    let mut cap_next = true;
+
+    for w in words {
+        let lower = w.to_lowercase();
+        let is_minor = matches!(
+            lower.as_str(),
+            "of" | "the" | "and" | "in" | "for" | "to" | "a" | "an" | "at" | "on" | "by" | "vs" | "vs."
+        );
+
+        let formatted = if !cap_next && is_minor {
+            lower
+        } else {
+            let mut cs = w.chars();
+            match cs.next() {
+                None => String::new(),
+                Some(first) => first.to_uppercase().collect::<String>() + cs.as_str(),
+            }
+        };
+
+        cap_next = w.ends_with(':') || w.ends_with('-');
+        out.push(formatted);
+    }
+
+    out.join(" ")
+}
+
+/// Attempts to infer a clean game title from a winning executable/shortcut
+/// when its enclosing folder has a generic name (e.g. `New folder`).
+fn infer_title_from_candidate(cand: &ExecutableCandidate) -> Option<String> {
+    let path = Path::new(&cand.path);
+    if let Some(pe_name) = read_pe_product_name(path) {
+        let (clean, _, _) = clean_game_metadata(&pe_name);
+        if !clean.is_empty() && !is_generic_folder_name(&clean) {
+            return Some(clean);
+        }
+    }
+
+    let stem = path.file_stem()?.to_string_lossy().to_string();
+    let trimmed = stem
+        .trim_start_matches("Play ")
+        .trim_start_matches("play_")
+        .trim_start_matches("play-");
+    let (clean, _, _) = clean_game_metadata(trimmed);
+    if !clean.is_empty() && !is_generic_folder_name(&clean) && clean.len() >= 3 {
+        Some(clean)
+    } else {
+        None
+    }
+}
+
+/// Reads Windows PE `ProductName` / `FileDescription` from an executable using `version.dll`.
+#[cfg(target_os = "windows")]
+fn read_pe_product_name(exe_path: &Path) -> Option<String> {
+    use core::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    if !exe_path.is_file() {
+        return None;
+    }
+    let ext = exe_path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ext != "exe" {
+        return None;
+    }
+
+    #[link(name = "version")]
+    extern "system" {
+        fn GetFileVersionInfoSizeW(lptstr_filename: *const u16, lpdw_handle: *mut u32) -> u32;
+        fn GetFileVersionInfoW(
+            lptstr_filename: *const u16,
+            dw_handle: u32,
+            dw_len: u32,
+            lp_data: *mut c_void,
+        ) -> i32;
+        fn VerQueryValueW(
+            p_block: *const c_void,
+            lp_sub_block: *const u16,
+            lplp_buffer: *mut *mut c_void,
+            pu_len: *mut u32,
+        ) -> i32;
+    }
+
+    let wide_path: Vec<u16> = exe_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        let mut handle: u32 = 0;
+        let size = GetFileVersionInfoSizeW(wide_path.as_ptr(), &mut handle);
+        if size == 0 || size > 512 * 1024 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        if GetFileVersionInfoW(
+            wide_path.as_ptr(),
+            0,
+            size,
+            buf.as_mut_ptr() as *mut c_void,
+        ) == 0
+        {
+            return None;
+        }
+
+        // Read first translation pair (lang + codepage)
+        let trans_query: Vec<u16> = "\\VarFileInfo\\Translation\0".encode_utf16().collect();
+        let mut trans_ptr: *mut c_void = std::ptr::null_mut();
+        let mut trans_len: u32 = 0;
+        let (lang, codepage) = if VerQueryValueW(
+            buf.as_ptr() as *const c_void,
+            trans_query.as_ptr(),
+            &mut trans_ptr,
+            &mut trans_len,
+        ) != 0
+            && !trans_ptr.is_null()
+            && trans_len >= 4
+        {
+            let slice = std::slice::from_raw_parts(trans_ptr as *const u16, 2);
+            (slice[0], slice[1])
+        } else {
+            (0x0409, 0x04B0)
+        };
+
+        for field in ["ProductName", "FileDescription"] {
+            let sub = format!("\\StringFileInfo\\{:04x}{:04x}\\{}\0", lang, codepage, field);
+            let sub_w: Vec<u16> = sub.encode_utf16().collect();
+            let mut val_ptr: *mut c_void = std::ptr::null_mut();
+            let mut val_len: u32 = 0;
+            if VerQueryValueW(
+                buf.as_ptr() as *const c_void,
+                sub_w.as_ptr(),
+                &mut val_ptr,
+                &mut val_len,
+            ) != 0
+                && !val_ptr.is_null()
+                && val_len > 1
+            {
+                let u16s = std::slice::from_raw_parts(val_ptr as *const u16, val_len as usize);
+                let end = u16s.iter().position(|&c| c == 0).unwrap_or(u16s.len());
+                let text = String::from_utf16_lossy(&u16s[..end]).trim().to_string();
+                let lower = text.to_lowercase();
+                if text.len() >= 3
+                    && !matches!(
+                        lower.as_str(),
+                        "electron"
+                            | "python"
+                            | "application"
+                            | "launcher"
+                            | "godot engine"
+                            | "unity"
+                            | "unrealengine"
+                            | "microsoft® windows® operating system"
+                    )
+                    && !lower.contains("crash")
+                    && !lower.contains("installer")
+                {
+                    return Some(text);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_pe_product_name(_exe_path: &Path) -> Option<String> {
+    None
 }
 
 /// Expands common shortened franchise prefixes in folder names so display titles,
@@ -1164,8 +1438,49 @@ mod tests {
         assert!(plat2.is_none());
 
         let (title3, query3, _) = clean_game_metadata("Zelda echoes of wisdom");
-        assert_eq!(title3, "The Legend of Zelda: Echoes Of Wisdom");
-        assert_eq!(query3, "The Legend of Zelda: Echoes Of Wisdom");
+        assert_eq!(title3, "The Legend of Zelda: Echoes of Wisdom");
+        assert_eq!(query3, "The Legend of Zelda: Echoes of Wisdom");
+
+        let (title4, _, _) = clean_game_metadata("Hollow.Knight.[0100633007D48000].(USA).(Update 1.4.3)-win64");
+        assert_eq!(title4, "Hollow Knight");
+    }
+
+    #[test]
+    fn finds_deeply_nested_zip_in_zip_port() {
+        let tmp = std::env::temp_dir().join(format!("recomphub_nested_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let deep = tmp
+            .join("ExamplePort")
+            .join("extracted")
+            .join("ExamplePort-v1.0-win64")
+            .join("port");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("ExamplePort.exe"), b"fake").unwrap();
+
+        let (games, summary) = scan_all_folders(&[tmp.to_string_lossy().to_string()], &[]);
+        assert_eq!(summary.ready_count, 1);
+        assert!(games[0]
+            .executable_path
+            .as_deref()
+            .unwrap_or("")
+            .ends_with("ExamplePort.exe"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn infers_title_from_exe_for_generic_folder() {
+        let tmp = std::env::temp_dir().join(format!("recomphub_generic_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let generic = tmp.join("New folder");
+        fs::create_dir_all(&generic).unwrap();
+        fs::write(generic.join("ChronoTrigger.exe"), b"fake").unwrap();
+
+        let (games, summary) = scan_all_folders(&[tmp.to_string_lossy().to_string()], &[]);
+        assert_eq!(summary.ready_count, 1);
+        assert_eq!(games[0].title, "Chrono Trigger");
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
