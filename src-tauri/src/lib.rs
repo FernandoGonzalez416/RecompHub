@@ -1,4 +1,5 @@
 mod covers;
+mod gamepad;
 mod launcher;
 mod lnk_parser;
 mod models;
@@ -6,12 +7,14 @@ mod scanner;
 mod storage;
 mod synopsis;
 
+use gamepad::GamepadConfigState;
 use models::{
     AppConfig, CoverBatchProgress, CoverCandidate, GameEntry, GameStatus, LibraryData, ScanSummary,
     StorageInfo, UpdateGamePayload,
 };
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
@@ -24,6 +27,8 @@ struct RunningProcess {
 struct AppState {
     library: Mutex<LibraryData>,
     running: Arc<Mutex<HashMap<String, RunningProcess>>>,
+    gamepad_config: Arc<Mutex<GamepadConfigState>>,
+    _gamepad_shutdown: Arc<AtomicBool>,
 }
 
 fn emit_running_games(app: &AppHandle, running: &Arc<Mutex<HashMap<String, RunningProcess>>>) {
@@ -34,6 +39,11 @@ fn emit_running_games(app: &AppHandle, running: &Arc<Mutex<HashMap<String, Runni
 #[tauri::command]
 fn get_running_games(state: State<AppState>) -> Vec<String> {
     state.running.lock().unwrap().keys().cloned().collect()
+}
+
+#[tauri::command]
+fn play_nav_sound() {
+    gamepad::play_nav_tick();
 }
 
 #[tauri::command]
@@ -316,6 +326,11 @@ fn update_game(payload: UpdateGamePayload, state: State<AppState>) -> Result<Gam
 
 #[tauri::command]
 fn update_config(config: AppConfig, state: State<AppState>) -> Result<AppConfig, String> {
+    {
+        let mut gp = state.gamepad_config.lock().unwrap();
+        gp.enabled = config.gamepad_enabled;
+        gp.combo = config.gamepad_combo.clone();
+    }
     let mut guard = state.library.lock().unwrap();
     guard.config = config.clone();
     storage::save_library(&guard)?;
@@ -471,7 +486,7 @@ async fn fetch_missing_covers(
                 (
                     g.id.clone(),
                     g.title.clone(),
-                    q,
+                    scanner::expand_franchise_prefix(&q),
                     g.platform.clone(),
                     g.folder_name.clone(),
                 )
@@ -590,7 +605,7 @@ async fn fetch_single_synopsis(id: String, state: State<'_, AppState>) -> Result
         }
     };
 
-    let (text, lang) = synopsis::fetch_single_synopsis(&query).await?;
+    let (text, lang) = synopsis::fetch_single_synopsis(&scanner::expand_franchise_prefix(&query)).await?;
 
     let mut guard = state.library.lock().unwrap();
     let game = guard
@@ -630,7 +645,7 @@ async fn fetch_missing_synopses(
                 } else {
                     g.search_query.clone()
                 };
-                (g.id.clone(), q)
+                (g.id.clone(), scanner::expand_franchise_prefix(&q))
             })
             .collect()
     };
@@ -720,6 +735,14 @@ fn calc_dir_size(root: &Path) -> u64 {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial = storage::load_library();
+    let gamepad_config = Arc::new(Mutex::new(GamepadConfigState {
+        enabled: initial.config.gamepad_enabled,
+        combo: initial.config.gamepad_combo.clone(),
+    }));
+    let gamepad_shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_on_exit = Arc::clone(&gamepad_shutdown);
+    let gp_setup = Arc::clone(&gamepad_config);
+    let sd_setup = Arc::clone(&gamepad_shutdown);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -727,10 +750,26 @@ pub fn run() {
         .manage(AppState {
             library: Mutex::new(initial),
             running: Arc::new(Mutex::new(HashMap::new())),
+            gamepad_config,
+            _gamepad_shutdown: gamepad_shutdown,
+        })
+        .setup(move |app| {
+            gamepad::spawn_global_hotkey_listener(
+                app.handle().clone(),
+                Arc::clone(&gp_setup),
+                Arc::clone(&sd_setup),
+            );
+            Ok(())
+        })
+        .on_window_event(move |_win, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                shutdown_on_exit.store(true, Ordering::Relaxed);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_library,
             get_running_games,
+            play_nav_sound,
             get_covers_dir,
             get_storage_info,
             scan_library,

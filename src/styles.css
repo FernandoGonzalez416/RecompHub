@@ -190,6 +190,120 @@ body,
   color: #a5f3fc;
 }
 
+.now-playing-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.now-playing-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a5f3fc;
+}
+
+.now-playing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.now-playing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgba(6, 182, 212, 0.14), rgba(15, 20, 36, 0.92));
+  border: 1px solid rgba(34, 211, 238, 0.34);
+  animation: slideDown 0.22s var(--ease-spring);
+}
+
+.now-playing-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.now-playing-thumb {
+  width: 34px;
+  height: 48px;
+  border-radius: 7px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.06);
+  display: grid;
+  place-items: center;
+  color: #a5f3fc;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.now-playing-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.now-playing-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.now-playing-title {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing-sub {
+  font-size: 0.72rem;
+  color: #a5f3fc;
+  opacity: 0.88;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing-stop {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.18);
+  color: #fecdd3;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.now-playing-stop:hover {
+  background: rgba(244, 63, 94, 0.32);
+  border-color: rgba(251, 113, 133, 0.65);
+}
+
 .sidebar-footer {
   margin-top: auto;
   display: flex;
@@ -405,7 +519,7 @@ body,
   align-items: center;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 4px 4px;
   scrollbar-width: none;
   min-width: 0;
   max-width: 100%;
@@ -1361,6 +1475,66 @@ body,
   }
 }
 
+/* Crisp focus ring when navigating with controller */
+html[data-gamepad="on"] :focus {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+html[data-gamepad="on"] .chip:focus {
+  outline: none;
+  border-color: var(--accent-cyan);
+  box-shadow: inset 0 0 0 1px var(--accent-cyan);
+  color: #cffafe;
+}
+
+html[data-gamepad="on"] .game-card:focus {
+  outline: none;
+}
+
+html[data-gamepad="on"] .game-card:focus .card-poster {
+  transform: translate3d(0, -5px, 0) scale(1.02);
+  border-color: var(--accent-cyan);
+  box-shadow: inset 0 0 0 1px var(--accent-cyan);
+}
+
+html[data-gamepad="on"] .game-card:focus .card-overlay,
+html[data-gamepad="on"] .game-card:focus .fav-btn {
+  opacity: 1;
+}
+
+html[data-gamepad="on"] .game-card:focus .card-play-pill {
+  transform: translate3d(0, 0, 0);
+}
+
+.gamepad-hint-bar {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(12, 16, 28, 0.94);
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  color: #e2e8f0;
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: toastIn 0.18s var(--ease-spring);
+}
+
+.gamepad-hint-bar span + span::before {
+  content: "·";
+  margin-right: 14px;
+  color: var(--text-muted);
+}
+
 /* Accessibility: Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1380,8 +1554,20 @@ body,
   .brand-text,
   .nav-label,
   .nav-text,
-  .nav-badge {
+  .nav-badge,
+  .now-playing-info {
     display: none;
+  }
+  .now-playing-card {
+    align-items: center;
+    padding: 6px;
+  }
+  .now-playing-main {
+    justify-content: center;
+  }
+  .now-playing-thumb {
+    width: 30px;
+    height: 42px;
   }
   .detail-hero {
     grid-template-columns: 1fr;

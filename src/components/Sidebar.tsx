@@ -1,4 +1,6 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import {
+  AlertCircle,
   Clock,
   EyeOff,
   FolderSearch,
@@ -8,20 +10,23 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Square,
   Star,
-  AlertCircle,
 } from "lucide-react";
-import type { NavSection } from "../types";
+import type { GameEntry, NavSection } from "../types";
 
 interface SidebarProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   counts: Record<NavSection, number>;
+  runningGames: GameEntry[];
   isScanning: boolean;
   isFetchingCovers: boolean;
   onScan: () => void;
   onFetchMissingCovers: () => void;
   onOpenSettings: () => void;
+  onOpenGame: (game: GameEntry) => void;
+  onStopGame: (game: GameEntry) => void;
 }
 
 const ITEMS: { id: NavSection; label: string; icon: typeof LayoutGrid }[] = [
@@ -38,11 +43,14 @@ export function Sidebar({
   activeSection,
   onSelectSection,
   counts,
+  runningGames,
   isScanning,
   isFetchingCovers,
   onScan,
   onFetchMissingCovers,
   onOpenSettings,
+  onOpenGame,
+  onStopGame,
 }: SidebarProps) {
   return (
     <aside className="sidebar" aria-label="Main navigation">
@@ -78,6 +86,54 @@ export function Sidebar({
           );
         })}
       </nav>
+
+      {runningGames.length > 0 && (
+        <section className="now-playing-group" aria-label="Currently running games">
+          <div className="nav-label now-playing-label">
+            <span className="dot dot-running" aria-hidden="true" />
+            <span>Now playing</span>
+          </div>
+          <div className="now-playing-list">
+            {runningGames.map((game) => {
+              const coverUrl = game.coverPath ? convertFileSrc(game.coverPath) : null;
+              return (
+                <div key={game.id} className="now-playing-card">
+                  <button
+                    type="button"
+                    className="now-playing-main"
+                    onClick={() => onOpenGame(game)}
+                    title={`Open ${game.title}`}
+                  >
+                    <div className="now-playing-thumb">
+                      {coverUrl ? (
+                        <img src={coverUrl} alt="" aria-hidden="true" />
+                      ) : (
+                        <Gamepad2 size={16} aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="now-playing-info">
+                      <div className="now-playing-title">{game.title}</div>
+                      <div className="now-playing-sub">
+                        {game.platform ?? "Running"}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="now-playing-stop"
+                    onClick={() => onStopGame(game)}
+                    title={`Stop ${game.title}`}
+                    aria-label={`Stop ${game.title}`}
+                  >
+                    <Square size={12} fill="currentColor" />
+                    <span className="nav-text">Stop</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="sidebar-footer">
         <button

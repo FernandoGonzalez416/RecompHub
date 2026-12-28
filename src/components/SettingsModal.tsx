@@ -21,6 +21,8 @@ export function SettingsModal({
   const [sgdbKey, setSgdbKey] = useState(config.steamgriddbApiKey);
   const [autoFetch, setAutoFetch] = useState(config.autoFetchCovers);
   const [autoScan, setAutoScan] = useState(config.autoScanOnStart ?? false);
+  const [gamepadEnabled, setGamepadEnabled] = useState(config.gamepadEnabled ?? true);
+  const [gamepadCombo, setGamepadCombo] = useState(config.gamepadCombo || "back_rb");
   const [newFolder, setNewFolder] = useState("");
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -66,6 +68,8 @@ export function SettingsModal({
         steamgriddbApiKey: sgdbKey.trim(),
         autoFetchCovers: autoFetch,
         autoScanOnStart: autoScan,
+        gamepadEnabled,
+        gamepadCombo,
       });
       onClose();
     } finally {
@@ -201,6 +205,44 @@ export function SettingsModal({
               aria-label="Automatically fetch cover art when scanning"
             />
           </div>
+
+          <div className="toggle-row">
+            <div>
+              <div style={{ fontSize: "0.87rem", fontWeight: 500 }}>
+                Controller navigation &amp; global return shortcut
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                Navigate with D-Pad/Left Stick and bring RecompHub to the front from inside a game.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={gamepadEnabled}
+              onChange={(e) => setGamepadEnabled(e.target.checked)}
+              aria-label="Enable controller navigation and shortcut"
+            />
+          </div>
+
+          {gamepadEnabled && (
+            <div className="field">
+              <label htmlFor="gamepad-combo">Shortcut to return to RecompHub (XInput)</label>
+              <select
+                id="gamepad-combo"
+                className="select"
+                value={gamepadCombo}
+                onChange={(e) => setGamepadCombo(e.target.value)}
+              >
+                <option value="back_rb">Select / Back / Minus + RB (R1)</option>
+                <option value="guide_rb">Home / Guide + RB (R1)</option>
+                <option value="back_start">Back / View + Start / Menu</option>
+                <option value="lb_rb_back">LB + RB + Back / View</option>
+                <option value="guide_start">Home / Guide + Start / Menu</option>
+              </select>
+              <div style={{ fontSize: "0.73rem", color: "var(--text-muted)", lineHeight: 1.45 }}>
+                Select / Back / Minus + RB (R1) works reliably without conflicting with Xbox Game Bar or Steam.
+              </div>
+            </div>
+          )}
 
           <div
             className="inline-row"

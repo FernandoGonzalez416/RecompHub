@@ -7,6 +7,7 @@ import { GameCard } from "./components/GameCard";
 import { GameModal } from "./components/GameModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
+import { useGamepadNav } from "./hooks/useGamepadNav";
 import type {
   AppConfig,
   CoverBatchProgress,
@@ -292,6 +293,11 @@ export default function App() {
     [games, selectedGameId]
   );
 
+  const runningGames = useMemo(
+    () => games.filter((g) => runningGameIds.has(g.id)),
+    [games, runningGameIds]
+  );
+
   const handleOpenDetail = useCallback((g: GameEntry) => {
     setSelectedGameId(g.id);
   }, []);
@@ -405,6 +411,21 @@ export default function App() {
     }
   };
 
+  const handleOpenSettings = useCallback(() => {
+    setShowSettings(true);
+  }, []);
+
+  const handleGamepadSummon = useCallback(() => {
+    setSection("ready");
+    setPlatformFilter("all");
+  }, []);
+
+  const { isGamepadActive } = useGamepadNav(
+    config?.gamepadEnabled ?? true,
+    handleOpenSettings,
+    handleGamepadSummon
+  );
+
   const progressPct = coverProgress
     ? Math.round((coverProgress.current / Math.max(coverProgress.total, 1)) * 100)
     : 0;
@@ -418,11 +439,14 @@ export default function App() {
           activeSection={section}
           onSelectSection={setSection}
           counts={counts}
+          runningGames={runningGames}
           isScanning={isScanning}
           isFetchingCovers={isFetchingCovers}
           onScan={() => handleScan(true)}
           onFetchMissingCovers={() => handleFetchMissingCovers(true)}
           onOpenSettings={() => setShowSettings(true)}
+          onOpenGame={handleOpenDetail}
+          onStopGame={handleStop}
         />
 
         <main className="main-pane">
@@ -665,6 +689,17 @@ export default function App() {
           </div>
         ))}
       </div>
+
+      {isGamepadActive && (
+        <div className="gamepad-hint-bar" aria-hidden="true">
+          <span>D-Pad Move</span>
+          <span>A Select</span>
+          <span>B Back</span>
+          <span>X Play/Stop</span>
+          <span>Y Fav</span>
+          <span>LB/RB Tabs</span>
+        </div>
+      )}
     </>
   );
 }

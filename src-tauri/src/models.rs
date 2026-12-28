@@ -61,8 +61,20 @@ pub struct AppConfig {
     pub auto_fetch_covers: bool,
     #[serde(default)]
     pub auto_scan_on_start: bool,
+    #[serde(default = "default_true")]
+    pub gamepad_enabled: bool,
+    #[serde(default = "default_gamepad_combo")]
+    pub gamepad_combo: String, // "back_rb" | "guide_rb" | "back_start" | "lb_rb_back" | "guide_start"
     pub sort_by: String, // "title" | "recent" | "most_played" | "status"
     pub card_size: String, // "compact" | "normal" | "large"
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_gamepad_combo() -> String {
+    "back_rb".to_string()
 }
 
 impl Default for AppConfig {
@@ -74,6 +86,8 @@ impl Default for AppConfig {
             show_hidden: false,
             auto_fetch_covers: true,
             auto_scan_on_start: false,
+            gamepad_enabled: true,
+            gamepad_combo: default_gamepad_combo(),
             sort_by: "title".to_string(),
             card_size: "normal".to_string(),
         }

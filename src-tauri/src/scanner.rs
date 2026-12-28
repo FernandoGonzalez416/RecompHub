@@ -327,6 +327,9 @@ fn process_game_folder(
         if file_name.eq_ignore_ascii_case("dk") && prev.title == "Donkey Kong" && refined_title != "Donkey Kong" {
             prev.title = refined_title;
             prev.search_query = refined_query;
+        } else if prev.title.to_lowercase().starts_with("zelda ") && refined_title.to_lowercase().starts_with("the legend of zelda:") {
+            prev.title = refined_title;
+            prev.search_query = refined_query;
         }
 
         let custom_still_exists = prev.is_custom_executable
@@ -1024,10 +1027,34 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
     let final_title = if title.is_empty() {
         raw_name.to_string()
     } else {
-        title
+        expand_franchise_prefix(&title)
     };
 
     (final_title.clone(), final_title, None)
+}
+
+/// Expands common shortened franchise prefixes in folder names so display titles,
+/// cover lookups, and Wikipedia synopses match official game names automatically.
+pub fn expand_franchise_prefix(title: &str) -> String {
+    let lower = title.to_lowercase();
+    let prefixes: &[(&str, &str)] = &[
+        ("zelda ", "The Legend of Zelda: "),
+        ("gow ", "God of War: "),
+        ("cod ", "Call of Duty: "),
+        ("gta ", "Grand Theft Auto: "),
+        ("mgs ", "Metal Gear Solid: "),
+        ("dmc ", "Devil May Cry "),
+        ("ff ", "Final Fantasy "),
+    ];
+    for (short, full) in prefixes {
+        if let Some(rest) = lower.strip_prefix(short) {
+            if !rest.trim().is_empty() {
+                let original_rest = &title[short.len()..];
+                return format!("{}{}", full, original_rest.trim());
+            }
+        }
+    }
+    title.to_string()
 }
 
 /// Infers the original console/platform of ANY newly added port folder by inspecting
@@ -1135,6 +1162,10 @@ mod tests {
         let (title2, _, plat2) = clean_game_metadata("MyCoolGame-v1.2.3-windows-x64");
         assert_eq!(title2, "My Cool Game");
         assert!(plat2.is_none());
+
+        let (title3, query3, _) = clean_game_metadata("Zelda echoes of wisdom");
+        assert_eq!(title3, "The Legend of Zelda: Echoes Of Wisdom");
+        assert_eq!(query3, "The Legend of Zelda: Echoes Of Wisdom");
     }
 
     #[test]

@@ -210,7 +210,10 @@ async fn search_imdb_with_client(
 
             let w = img_obj.get("width").and_then(|v| v.as_u64()).unwrap_or(0);
             let h = img_obj.get("height").and_then(|v| v.as_u64()).unwrap_or(0);
-            let is_vertical = w > 0 && h > 0 && (h * 100) >= (w * 112);
+            // Treat vertical and near-square box art (h >= 0.9 * w) favorably,
+            // while flagging wide banners (e.g. 1600x800) as non-vertical.
+            let is_vertical = w > 0 && h > 0 && (h * 100) >= (w * 90);
+            let is_wide_banner = w > 0 && h > 0 && (w * 100) >= (h * 135);
             let year = item.get("y").and_then(|v| v.as_u64());
 
             let (opt_url, thumb_url) = optimize_imdb_image_url(raw_url);
@@ -219,7 +222,10 @@ async fn search_imdb_with_client(
                     Some(y) => format!("{} ({})", title, y),
                     None => title.to_string(),
                 };
-                let sc = score_imdb_candidate(year, is_vertical, platform, folder_name);
+                let mut sc = score_imdb_candidate(year, is_vertical, platform, folder_name);
+                if is_wide_banner {
+                    sc -= 80;
+                }
                 scored.push((
                     sc,
                     CoverCandidate {
@@ -477,7 +483,7 @@ fn extract_pageimage_candidate(page: &Value, title: &str) -> Option<CoverCandida
         return None;
     }
 
-    let is_vertical = w > 0 && h > 0 && (h * 100) >= (w * 112);
+    let is_vertical = w > 0 && h > 0 && (h * 100) >= (w * 90);
 
     Some(CoverCandidate {
         url: clean_url,
@@ -524,10 +530,12 @@ pub async fn search_covers(
     }
 
     // Run IMDb, Steam Store, and Wikipedia search concurrently!
-    let single_query = vec![("single".to_string(), clean_query.to_string())];
+    let expanded_query = crate::scanner::expand_franchise_prefix(clean_query);
+    let lookup_query = expanded_query.as_str();
+    let single_query = vec![("single".to_string(), lookup_query.to_string())];
     let (imdb_res, steam_res, wiki_exact) = tokio::join!(
-        search_imdb_with_client(&client, clean_query, None, platform, folder_name),
-        search_steam_store(&client, clean_query),
+        search_imdb_with_client(&client, lookup_query, None, platform, folder_name),
+        search_steam_store(&client, lookup_query),
         batch_lookup_wikipedia_covers(&single_query)
     );
 
@@ -535,8 +543,8 @@ pub async fn search_covers(
 
     // If IMDb missed (e.g. Dante's Inferno), retry with Wikipedia release year
     if !results.iter().any(|c| c.source == "IMDb") {
-        if let Some(year) = fetch_wikipedia_release_year(&client, clean_query).await {
-            let extra = search_imdb_with_client(&client, clean_query, Some(&year), platform, folder_name).await;
+        if let Some(year) = fetch_wikipedia_release_year(&client, lookup_query).await {
+            let extra = search_imdb_with_client(&client, lookup_query, Some(&year), platform, folder_name).await;
             results.extend(extra);
         }
     }
@@ -567,14 +575,18 @@ pub async fn auto_download_best_cover(
         return Err(format!("No cover art found for \"{}\".", query));
     }
 
-    // Respect IMDb era/version ranking first (so Switch 2 Ocarina 2026 & Switch Link's Awakening 2019 win!)
+    // Prefer crisp vertical/square box art over very wide banners (e.g. 1600x800 IMDb banners)
     let mut ranked = candidates;
-    ranked.sort_by_key(|c| match c.source.as_str() {
-        "SteamGridDB" => 0,
-        "IMDb" => 1,
-        "Steam" => 2,
-        "Wikipedia" => 3,
-        _ => 4,
+    ranked.sort_by_key(|c| match (c.source.as_str(), c.is_vertical) {
+        ("SteamGridDB", true) => 0,
+        ("IMDb", true) => 1,
+        ("Steam", true) => 2,
+        ("Wikipedia", true) => 3,
+        ("Wikipedia", false) => 4,
+        ("IMDb", false) => 5,
+        ("SteamGridDB", false) => 6,
+        ("Steam", false) => 7,
+        _ => 8,
     });
 
     let mut last_err = String::new();
@@ -807,8 +819,8 @@ async fn search_steam_store(
     Ok(out)
 }
 
-/// Normalizes a game title into alphanumeric tokens while preserving sequel digits
-/// and normalizing Roman numerals (`II` -> `2`, `III` -> `3`).
+/// Normalizes a game title into alphanumeric tokens while preserving sequel digits,
+/// expanding common franchise prefixes, and normalizing Roman numerals (`II` -> `2`).
 fn title_tokens(s: &str) -> Vec<String> {
     let mut cleaned = String::with_capacity(s.len());
     let mut depth = 0usize;
@@ -821,7 +833,8 @@ fn title_tokens(s: &str) -> Vec<String> {
         }
     }
 
-    let stripped = cleaned
+    let expanded = crate::scanner::expand_franchise_prefix(cleaned.trim());
+    let stripped = expanded
         .replace(['\'', '’', '™', '®'], "")
         .replace('&', " and ")
         .chars()

@@ -39,10 +39,15 @@ When you keep multiple native PC ports and static recompilations spread across d
   - Infers the original console/platform to match the right edition and cover (for example modern remakes vs. original releases).
   - Automatically fetches **game synopses** from Wikipedia (English first, Spanish fallback) with expandable preview and manual editing.
 
-- **Real process tracking (`Play` / `Stop`)**
-  - Tracks running ports and dynamically switches the button to **Stop** on both the library card and detail modal.
+- **Real process tracking (`Play` / `Stop`) and `Now playing` sidebar**
+  - Tracks running ports and dynamically switches the button to **Stop** on the library card, detail modal, and a dedicated **Now playing** section in the sidebar.
   - Handles ports that start through an intermediate launcher and spawn a separate executable inside the same folder.
   - Clicking **Stop** cleanly terminates the entire process tree without flashing console windows.
+
+- **Full controller support (XInput)**
+  - Zone-based navigation with D-Pad / Left Stick across the exact card grid, sidebar, platform chips, topbar, and modals (with subtle native Win32 audio feedback when moving between game cards).
+  - Global return shortcut (**Select / Back / Minus + RB (R1)** by default, configurable in **Settings**) that brings RecompHub back to the **Ready** view even from inside fullscreen/borderless games and focuses **Stop**.
+  - Controller buttons: `A` select/open, `B` back/close, `X` Play/Stop, `Y` favorite, `LB/RB` cycle tabs or collections, and `Start` open Settings.
 
 - **Fast, lightweight, and optimized**
   - Native **Rust** + **Tauri v2** backend using Windows WebView2 (no bundled Chromium).
@@ -121,12 +126,15 @@ RecompHub/
 │   │   ├── GameModal.tsx       # Detail modal (executables, cover, synopsis, notes)
 │   │   ├── SettingsModal.tsx   # Folder paths, portable status, API key, preferences
 │   │   └── Sidebar.tsx         # Collections and primary actions
+│   ├── hooks/
+│   │   └── useGamepadNav.ts    # Zone-based controller navigation
 │   ├── App.tsx                 # Global state, filters, cache, and live events
 │   ├── styles.css              # Dark theme optimized for low GPU usage
 │   └── types.ts                # Shared TypeScript types
 ├── src-tauri/                  # Native Rust backend (Tauri v2)
 │   ├── src/
 │   │   ├── covers.rs           # Cover art fetching (SteamGridDB, IMDb, Steam, Wikipedia)
+│   │   ├── gamepad.rs          # Global XInput return hotkey and native nav tick audio
 │   │   ├── launcher.rs         # Process launching, monitoring, and stopping
 │   │   ├── lib.rs              # IPC commands and application state
 │   │   ├── lnk_parser.rs       # Native .lnk and .url shortcut parser

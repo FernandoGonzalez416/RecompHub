@@ -44,6 +44,8 @@ export interface AppConfig {
   showHidden: boolean;
   autoFetchCovers: boolean;
   autoScanOnStart: boolean;
+  gamepadEnabled: boolean;
+  gamepadCombo: "back_rb" | "guide_rb" | "back_start" | "lb_rb_back" | "guide_start" | string;
   sortBy: "title" | "recent" | "most_played" | "status" | string;
   cardSize: "compact" | "normal" | "large" | string;
 }
