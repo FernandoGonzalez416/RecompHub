@@ -47,14 +47,12 @@ export const GameCard = memo(function GameCard({
   onToggleFavorite,
 }: GameCardProps) {
   const [imgError, setImgError] = useState(false);
-  const [isSquareOrWide, setIsSquareOrWide] = useState(false);
 
   const coverUrl =
     game.coverPath && !imgError ? convertFileSrc(game.coverPath) : null;
 
   useEffect(() => {
     setImgError(false);
-    setIsSquareOrWide(false);
   }, [game.coverPath]);
 
   const [c1, c2, c3] = getPalette(game.title);
@@ -80,37 +78,12 @@ export const GameCard = memo(function GameCard({
     >
       <div className="card-poster">
         {coverUrl ? (
-          isSquareOrWide ? (
-            <>
-              <img
-                src={coverUrl}
-                alt=""
-                aria-hidden="true"
-                className="card-cover-backdrop"
-              />
-              <img
-                src={coverUrl}
-                alt={`Cover art for ${game.title}`}
-                className="card-cover-img contain"
-                onError={() => setImgError(true)}
-              />
-            </>
-          ) : (
-            <img
-              src={coverUrl}
-              alt={`Cover art for ${game.title}`}
-              className="card-cover-img"
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-                  const ratio = img.naturalWidth / img.naturalHeight;
-                  // Only truly horizontal banners (>1.25) use framed mode; vertical & square posters fill 2:3 edge-to-edge like IMDb
-                  if (ratio > 1.25) setIsSquareOrWide(true);
-                }
-              }}
-              onError={() => setImgError(true)}
-            />
-          )
+          <img
+            src={coverUrl}
+            alt={`Cover art for ${game.title}`}
+            className="card-cover-img"
+            onError={() => setImgError(true)}
+          />
         ) : (
           <div
             className="card-fallback"
