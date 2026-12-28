@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎮 RecompHub
+# RecompHub
 
 **Lanzador de escritorio rápido, ligero y portable para organizar y jugar tus ports y recompilaciones de PC.**
 
@@ -16,7 +16,7 @@
 
 ---
 
-## ✨ ¿Qué es RecompHub?
+## ¿Qué es RecompHub?
 
 Cuando tienes varios ports nativos y recompilaciones repartidos en distintas carpetas y discos —cada uno con su propia estructura, launcher o acceso directo—, abrirlos y mantenerlos ordenados se vuelve incómodo. **RecompHub** los reúne en una sola biblioteca visual, con descarga automática de carátulas y sinopsis, seguimiento real de procesos y arranque instantáneo desde caché.
 
@@ -24,7 +24,7 @@ Cuando tienes varios ports nativos y recompilaciones repartidos en distintas car
 
 ---
 
-## 🚀 Características
+## Características
 
 - **Detección inteligente de ejecutables y accesos directos**
   - Lector nativo en Rust para archivos `.lnk` (MS-SHLLINK) y `.url` sin invocar PowerShell.
@@ -53,7 +53,7 @@ Cuando tienes varios ports nativos y recompilaciones repartidos en distintas car
 
 ---
 
-## 📦 Descarga y uso rápido
+## Descarga y uso rápido
 
 1. Descarga `RecompHub-Portable.zip` desde la sección de [**Releases**](https://github.com/FernandoGonzalez416/RecompHub/releases/latest).
 2. Extrae la carpeta completa donde prefieras (no requiere instalación).
@@ -63,7 +63,7 @@ Cuando tienes varios ports nativos y recompilaciones repartidos en distintas car
 
 ---
 
-## 🧳 Modo portable
+## Modo portable
 
 Mientras exista el archivo `portable.txt` (o una carpeta `data\`) junto a `RecompHub.exe`:
 
@@ -75,7 +75,7 @@ Mientras exista el archivo `portable.txt` (o una carpeta `data\`) junto a `Recom
 
 ---
 
-## 🛠️ Requisitos
+## Requisitos
 
 - **Windows 10 / 11** (64-bit)
 - **Microsoft Edge WebView2 Runtime** (preinstalado en Windows 11 y la mayoría de instalaciones de Windows 10)
@@ -87,7 +87,7 @@ Para compilar desde el código fuente además necesitas:
 
 ---
 
-## 🧑‍💻 Compilar desde el código fuente
+## Compilar desde el código fuente
 
 ```powershell
 # 1. Clonar el repositorio
@@ -111,7 +111,7 @@ El binario compilado se genera en `src-tauri\target\release\recomp-hub.exe`. Par
 
 ---
 
-## 📁 Estructura del proyecto
+## Estructura del proyecto
 
 ```text
 RecompHub/
@@ -143,12 +143,12 @@ RecompHub/
 
 ---
 
-## 🤝 Contribuir
+## Contribuir
 
 Las contribuciones, reportes de errores y sugerencias son bienvenidos. Revisa [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir un Pull Request.
 
 ---
 
-## 📄 Licencia
+## Licencia
 
 Distribuido bajo la licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
