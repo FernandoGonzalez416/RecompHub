@@ -13,6 +13,7 @@ import {
   Square,
   Star,
 } from "lucide-react";
+import launcherIcon from "../assets/launcher-icon.png";
 import type { GameEntry, NavSection } from "../types";
 
 interface SidebarProps {
@@ -56,7 +57,7 @@ export function Sidebar({
     <aside className="sidebar" aria-label="Main navigation">
       <div className="brand">
         <div className="brand-mark" aria-hidden="true">
-          <Gamepad2 size={20} strokeWidth={2.2} />
+          <img src={launcherIcon} alt="" className="brand-icon-img" draggable={false} />
         </div>
         <div className="brand-text">
           <div className="brand-title">RecompHub</div>

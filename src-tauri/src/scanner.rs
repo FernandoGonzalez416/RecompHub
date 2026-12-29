@@ -382,13 +382,15 @@ fn process_game_folder(
         }
         if !prev.is_custom_title {
             let prev_lower = prev.title.to_lowercase();
+            let prev_spaced = normalize_title_spacing(&prev.title);
             let should_upgrade_title = (file_name.eq_ignore_ascii_case("dk")
                 && prev.title == "Donkey Kong"
                 && refined_title != "Donkey Kong")
                 || is_generic_folder_name(&prev.title)
                 || (prev_lower.starts_with("zelda ")
                     && refined_title.to_lowercase().starts_with("the legend of zelda:"))
-                || (prev_lower.contains(" of ") && prev.title.contains(" Of "));
+                || (prev_lower.contains(" of ") && prev.title.contains(" Of "))
+                || (prev_spaced != prev.title && !prev_spaced.is_empty());
             if should_upgrade_title && !refined_title.is_empty() {
                 prev.title = refined_title;
                 prev.search_query = refined_query;
@@ -1056,17 +1058,21 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
     // 1. Strip bracketed/parenthesized release metadata ([010093801237C800], (USA), (NSP), (Update 1.4.0), etc.)
     static BRACKET_RE: OnceLock<Regex> = OnceLock::new();
     let bracket_re = BRACKET_RE.get_or_init(|| {
-        Regex::new(r"(?i)\s*(\[[^\]]*\]|\((?:usa|eur|europe|jpn|japan|world|en|es|nsp|xci|nsz|iso|pkg|base game|update[^)]*|dlc[^)]*|rev\s*\d+|v?\d+\.\d+[^)]*|beta|alpha|pc|windows|win\d+|x64|x86[^)]*)\))").unwrap()
+        Regex::new(r"(?i)\s*(\[[^\]]*\]|\((?:usa|eur|europe|jpn|japan|world|en|es|eng|esp|spa|lat|multi\d*|nsp|xci|nsz|iso|pkg|base game|update[^)]*|dlc[^)]*|rev\s*\d+|v?\d+\.\d+[^)]*|beta|alpha|pc|windows|win\d+|x64|x86[^)]*|repack|portable|clean|fix|hotfix|full|gog|steam|fitgirl|dodi|no-?dvd|crack)\))").unwrap()
     });
     // 2. Strip trailing port/build/version suffixes
     static CLEAN_RE: OnceLock<Regex> = OnceLock::new();
     let re = CLEAN_RE.get_or_init(|| {
-        Regex::new(r"(?i)[-_\s]*(recomp(?:iled)?|decomp(?:iled)?|pc[-_\s]?port|port|portable|windows|win32|win64|x64|x86_64|x86|v?\d+\.\d+(?:\.\d+)?|beta|alpha|hotfix|nightly.*|old|release)$").unwrap()
+        Regex::new(r"(?i)[-_\s]*(recomp(?:iled)?|decomp(?:iled)?|pc[-_\s]?port|port|portable|repack|windows|win32|win64|x64|x86_64|x86|v?\d+\.\d+(?:\.\d+)?|beta|alpha|hotfix|nightly.*|old|release|fitgirl|dodi)$").unwrap()
     });
 
     let mut cleaned = bracket_re.replace_all(raw_name.trim(), " ").to_string();
     for _ in 0..6 {
-        let next = re.replace_all(&cleaned, "").trim().trim_end_matches(['-', '_', ' ']).to_string();
+        let next = re
+            .replace_all(&cleaned, "")
+            .trim()
+            .trim_end_matches(['-', '_', ' '])
+            .to_string();
         if next == cleaned {
             break;
         }
@@ -1074,19 +1080,8 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
     }
     cleaned = cleaned.replace(['_', '.'], " ");
 
-    // Split camelCase lightly (e.g. "MyGameName" -> "My Game Name")
-    let mut spaced = String::new();
-    let chars: Vec<char> = cleaned.chars().collect();
-    for (i, &c) in chars.iter().enumerate() {
-        if i > 0
-            && c.is_uppercase()
-            && chars[i - 1].is_lowercase()
-            && chars[i - 1] != ' '
-        {
-            spaced.push(' ');
-        }
-        spaced.push(c);
-    }
+    // Split camelCase, acronyms, and glued sequel numbers (e.g. "MetalSlug3" -> "Metal Slug 3")
+    let spaced = normalize_title_spacing(&cleaned);
 
     let title = format_title_case(&spaced);
 
@@ -1097,6 +1092,59 @@ pub fn clean_game_metadata(raw_name: &str) -> (String, String, Option<String>) {
     };
 
     (final_title.clone(), final_title, None)
+}
+
+/// Inserts missing spaces in camelCase, acronym-word boundaries, and glued sequel digits
+/// (e.g. `MetalSlug3` -> `Metal Slug 3`, `Metal Slug3` -> `Metal Slug 3`, `3DWorld` -> `3D World`,
+/// `HDCollection` -> `HD Collection`) while preserving console/tech tokens like `PS4`, `X360`,
+/// `N64`, `3DS`, `2D`, `3D`, `4K`, `MGS3`, `GTA5`, `DX12`, `win64`, and `v2`.
+pub fn normalize_title_spacing(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len() + 8);
+    let mut alpha_run_len = 0usize;
+    let mut alpha_run = String::new();
+
+    for i in 0..chars.len() {
+        let c = chars[i];
+        let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+        let next = chars.get(i + 1).copied();
+
+        if let Some(p) = prev {
+            let split_lower_to_upper = p.is_lowercase() && c.is_uppercase();
+            let split_acronym_to_word =
+                p.is_uppercase() && c.is_uppercase() && next.map(|n| n.is_lowercase()).unwrap_or(false);
+            let split_digit_to_word =
+                p.is_ascii_digit() && c.is_uppercase() && next.map(|n| n.is_lowercase()).unwrap_or(false);
+            let split_alpha_to_digit = p.is_lowercase()
+                && c.is_ascii_digit()
+                && alpha_run_len >= 3
+                && !matches!(
+                    alpha_run.to_lowercase().as_str(),
+                    "win" | "ver" | "rev" | "fps" | "bit" | "sha" | "utf" | "x" | "ps" | "ns" | "sw" | "dx" | "mp" | "v"
+                );
+
+            if p != ' '
+                && (split_lower_to_upper
+                    || split_acronym_to_word
+                    || split_digit_to_word
+                    || split_alpha_to_digit)
+            {
+                out.push(' ');
+            }
+        }
+
+        out.push(c);
+
+        if c.is_alphabetic() {
+            alpha_run_len += 1;
+            alpha_run.push(c);
+        } else {
+            alpha_run_len = 0;
+            alpha_run.clear();
+        }
+    }
+
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn is_priority_subdir(lower_name: &str) -> bool {
@@ -1443,6 +1491,23 @@ mod tests {
 
         let (title4, _, _) = clean_game_metadata("Hollow.Knight.[0100633007D48000].(USA).(Update 1.4.3)-win64");
         assert_eq!(title4, "Hollow Knight");
+
+        let (title5, query5, _) = clean_game_metadata("MetalSlug3");
+        assert_eq!(title5, "Metal Slug 3");
+        assert_eq!(query5, "Metal Slug 3");
+
+        let (title6, _, _) = clean_game_metadata("Metal Slug3");
+        assert_eq!(title6, "Metal Slug 3");
+
+        let (title7, _, _) = clean_game_metadata("SuperMario3DWorld");
+        assert_eq!(title7, "Super Mario 3D World");
+
+        let (title8, _, _) = clean_game_metadata("ResidentEvil4-win64");
+        assert_eq!(title8, "Resident Evil 4");
+
+        // Preserve console/acronym/tech codes intact
+        assert_eq!(normalize_title_spacing("PS4 X360 N64 3DS 2D 3D 4K MGS3 GTA5 DX12"), "PS4 X360 N64 3DS 2D 3D 4K MGS3 GTA5 DX12");
+        assert_eq!(normalize_title_spacing("HDCollection"), "HD Collection");
     }
 
     #[test]

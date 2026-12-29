@@ -148,16 +148,25 @@ async fn search_imdb_with_client(
     platform: Option<&str>,
     folder_name: &str,
 ) -> Vec<CoverCandidate> {
-    let base_clean = query
+    let spaced_query = crate::scanner::normalize_title_spacing(query);
+    let base_clean = spaced_query
         .replace([':', '\'', '’', '™', '®'], " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
+    let folded_clean = fold_ascii_str(&base_clean);
 
-    let mut attempts: Vec<String> = vec![query.trim().to_lowercase()];
-    if !base_clean.is_empty() && base_clean != attempts[0] {
+    let mut attempts: Vec<String> = vec![spaced_query.trim().to_lowercase()];
+    let raw_lower = query.trim().to_lowercase();
+    if !raw_lower.is_empty() && !attempts.contains(&raw_lower) {
+        attempts.push(raw_lower);
+    }
+    if !base_clean.is_empty() && !attempts.contains(&base_clean) {
         attempts.push(base_clean.clone());
+    }
+    if !folded_clean.is_empty() && !attempts.contains(&folded_clean) {
+        attempts.push(folded_clean);
     }
     if let Some(yr) = hint_year {
         attempts.push(format!("{} {}", base_clean, yr));
@@ -285,6 +294,127 @@ async fn fetch_wikipedia_release_year(client: &reqwest::Client, query: &str) -> 
     re.find(content).map(|m| m.as_str().to_string())
 }
 
+/// Resolves a canonical Wikipedia video game title using fuzzy search (`list=search`)
+/// when exact page lookup misses due to typos, missing spaces, accents, or abbreviations.
+pub async fn resolve_canonical_wiki_title(query: &str) -> Option<String> {
+    let client = build_client().ok()?;
+    search_wikipedia_canonical_title(&client, query).await
+}
+
+async fn search_wikipedia_canonical_title(
+    client: &reqwest::Client,
+    query: &str,
+) -> Option<String> {
+    let clean = crate::scanner::normalize_title_spacing(query);
+    let q = clean.trim();
+    if q.is_empty() {
+        return None;
+    }
+
+    let search_term = format!("{} video game", q);
+    let encoded = urlencoding::encode(&search_term);
+    let url = format!(
+        "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&srlimit=5&format=json&formatversion=2",
+        encoded
+    );
+
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    let items = json
+        .get("query")
+        .and_then(|qo| qo.get("search"))
+        .and_then(|s| s.as_array())?;
+
+    for item in items {
+        let Some(title) = item.get("title").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let lower_t = title.to_lowercase();
+        if lower_t.starts_with("list of ")
+            || lower_t.contains("(series)")
+            || lower_t.contains("(franchise)")
+            || lower_t.contains("(disambiguation)")
+            || lower_t.contains("characters")
+            || lower_t.contains("soundtrack")
+        {
+            continue;
+        }
+        let snippet = item
+            .get("snippet")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let seems_game = lower_t.contains("video game")
+            || snippet.contains("video game")
+            || snippet.contains("developed by")
+            || snippet.contains("published by")
+            || snippet.contains("arcade")
+            || snippet.contains("playstation")
+            || snippet.contains("nintendo")
+            || snippet.contains("xbox");
+        if !seems_game {
+            continue;
+        }
+        if titles_loosely_match(q, title) {
+            return Some(canonical_title(title));
+        }
+    }
+
+    None
+}
+
+/// Checks whether a candidate title is a safe, high-confidence match for a messy query
+/// (handles typos, missing spaces, missing colons, and missing accents without grabbing unrelated games).
+pub fn titles_loosely_match(query: &str, candidate: &str) -> bool {
+    let q_tokens = title_tokens(query);
+    let c_tokens = title_tokens(candidate);
+    if q_tokens.is_empty() || c_tokens.is_empty() {
+        return false;
+    }
+    if q_tokens == c_tokens {
+        return true;
+    }
+
+    // Compact alphanumeric comparison catches "metalslug3" == "metal slug 3"
+    let q_compact = q_tokens.join("");
+    let c_compact = c_tokens.join("");
+    if q_compact == c_compact {
+        return true;
+    }
+
+    // Exact sequel/number guard: prevent matching a wrong numbered sequel (e.g. "Metal Slug 3" != "Metal Slug 2",
+    // "Dark Souls" != "Dark Souls 2") while still allowing 4-digit years like "Cyberpunk" -> "Cyberpunk 2077".
+    let q_nums: Vec<&str> = q_tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|t| t.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    let c_nums: Vec<&str> = c_tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|t| t.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    if q_nums != c_nums && (!q_nums.is_empty() || c_nums.iter().any(|n| n.len() <= 2)) {
+        return false;
+    }
+
+    // High token overlap check (all query tokens present when extra candidate tokens are 4-digit years,
+    // e.g. "Cyberpunk" -> "Cyberpunk 2077", otherwise require >= 75% overlap).
+    let matched = q_tokens
+        .iter()
+        .filter(|qt| c_tokens.iter().any(|ct| ct == *qt))
+        .count();
+    let ratio = (matched * 100) / q_tokens.len().max(c_tokens.len());
+    if ratio >= 75 {
+        return true;
+    }
+    matched == q_tokens.len()
+        && q_nums.is_empty()
+        && c_tokens
+            .iter()
+            .filter(|ct| !q_tokens.contains(ct))
+            .all(|ct| ct.len() == 4 && ct.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Resolves the best IMDb video game poster for a single game, ranking versions by
 /// console/era/remake hints (`Switch 2` -> 2025+, `Switch` -> 2017-2025, etc.) and
 /// falling back to `<title> <wiki_year>` if the name collides with a movie/book.
@@ -294,14 +424,17 @@ pub async fn try_imdb_best_poster(
     folder_name: &str,
 ) -> Option<CoverCandidate> {
     let client = build_client().ok()?;
-    let first = search_imdb_with_client(&client, query, None, platform, folder_name).await;
+    let normalized = crate::scanner::normalize_title_spacing(query);
+    let first = search_imdb_with_client(&client, &normalized, None, platform, folder_name).await;
     if let Some(best) = first.first() {
         return Some(best.clone());
     }
 
     // Try with Wikipedia's release year to disambiguate (e.g. "Dante's Inferno" -> "2010")
-    if let Some(year) = fetch_wikipedia_release_year(&client, query).await {
-        let with_year = search_imdb_with_client(&client, query, Some(&year), platform, folder_name).await;
+    if let Some(year) = fetch_wikipedia_release_year(&client, &normalized).await {
+        let with_year =
+            search_imdb_with_client(&client, &normalized, Some(&year), platform, folder_name)
+                .await;
         if let Some(best) = with_year.into_iter().next() {
             return Some(best);
         }
@@ -530,7 +663,8 @@ pub async fn search_covers(
     }
 
     // Run IMDb, Steam Store, and Wikipedia search concurrently!
-    let expanded_query = crate::scanner::expand_franchise_prefix(clean_query);
+    let normalized_query = crate::scanner::normalize_title_spacing(clean_query);
+    let expanded_query = crate::scanner::expand_franchise_prefix(&normalized_query);
     let lookup_query = expanded_query.as_str();
     let single_query = vec![("single".to_string(), lookup_query.to_string())];
     let (imdb_res, steam_res, wiki_exact) = tokio::join!(
@@ -554,6 +688,28 @@ pub async fn search_covers(
     }
     if let Some(exact_cand) = wiki_exact.get("single") {
         results.push(exact_cand.clone());
+    }
+
+    // Fuzzy rescue pass: if nothing matched yet (typos, glued words, missing accents/colons),
+    // ask Wikipedia search for the official game title and retry IMDb + Steam + Wikipedia.
+    if results.is_empty() {
+        if let Some(canon) = search_wikipedia_canonical_title(&client, lookup_query).await {
+            if canon.to_lowercase() != lookup_query.to_lowercase() {
+                let canon_single = vec![("single".to_string(), canon.clone())];
+                let (imdb_fb, steam_fb, wiki_fb) = tokio::join!(
+                    search_imdb_with_client(&client, &canon, None, platform, folder_name),
+                    search_steam_store(&client, &canon),
+                    batch_lookup_wikipedia_covers(&canon_single)
+                );
+                results.extend(imdb_fb);
+                if let Ok(mut items) = steam_fb {
+                    results.append(&mut items);
+                }
+                if let Some(cand) = wiki_fb.get("single") {
+                    results.push(cand.clone());
+                }
+            }
+        }
     }
 
     let mut seen = HashSet::new();
@@ -838,8 +994,26 @@ async fn search_steam_store(
     Ok(out)
 }
 
+fn fold_ascii_char(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'Á' | 'À' | 'Â' | 'Ä' | 'Ã' | 'Å' | 'Ā' => 'a',
+        'é' | 'è' | 'ê' | 'ë' | 'ē' | 'É' | 'È' | 'Ê' | 'Ë' | 'Ē' => 'e',
+        'í' | 'ì' | 'î' | 'ï' | 'ī' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'Ī' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ō' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ō' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'Ū' => 'u',
+        'ñ' | 'Ñ' => 'n',
+        'ç' | 'Ç' => 'c',
+        _ => c,
+    }
+}
+
+fn fold_ascii_str(s: &str) -> String {
+    s.chars().map(fold_ascii_char).collect()
+}
+
 /// Normalizes a game title into alphanumeric tokens while preserving sequel digits,
-/// expanding common franchise prefixes, and normalizing Roman numerals (`II` -> `2`).
+/// folding accents, splitting glued digits, expanding common franchise prefixes,
+/// and normalizing Roman numerals (`II` -> `2` .. `XII` -> `12`).
 fn title_tokens(s: &str) -> Vec<String> {
     let mut cleaned = String::with_capacity(s.len());
     let mut depth = 0usize;
@@ -852,14 +1026,16 @@ fn title_tokens(s: &str) -> Vec<String> {
         }
     }
 
-    let expanded = crate::scanner::expand_franchise_prefix(cleaned.trim());
+    let spaced = crate::scanner::normalize_title_spacing(cleaned.trim());
+    let expanded = crate::scanner::expand_franchise_prefix(&spaced);
     let stripped = expanded
         .replace(['\'', '’', '™', '®'], "")
         .replace('&', " and ")
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
+            let fc = fold_ascii_char(c);
+            if fc.is_alphanumeric() {
+                fc.to_ascii_lowercase()
             } else {
                 ' '
             }
@@ -889,6 +1065,13 @@ fn title_tokens(s: &str) -> Vec<String> {
             "iii" => "3".to_string(),
             "iv" => "4".to_string(),
             "v" => "5".to_string(),
+            "vi" => "6".to_string(),
+            "vii" => "7".to_string(),
+            "viii" => "8".to_string(),
+            "ix" => "9".to_string(),
+            "x" => "10".to_string(),
+            "xi" => "11".to_string(),
+            "xii" => "12".to_string(),
             other => other.to_string(),
         })
         .collect()
@@ -903,4 +1086,26 @@ fn titles_strictly_match(query: &str, candidate: &str) -> bool {
         return false;
     }
     q_tokens == c_tokens
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_glued_digits_accents_and_roman_numerals() {
+        assert!(titles_strictly_match("Metal Slug3", "Metal Slug 3"));
+        assert!(titles_strictly_match("MetalSlug3", "Metal Slug 3"));
+        assert!(titles_strictly_match("Pokemon Legends Z-A", "Pokémon Legends: Z-A"));
+        assert!(titles_strictly_match("Final Fantasy VII", "Final Fantasy 7"));
+        assert!(titles_strictly_match("Final Fantasy IX", "Final Fantasy 9"));
+        assert!(titles_loosely_match("metalslug3", "Metal Slug 3"));
+        assert!(titles_loosely_match("Cyberpunk", "Cyberpunk 2077"));
+
+        // Reject false positives and wrong numbered sequels
+        assert!(!titles_strictly_match("Dante's Inferno", "Dantes Bullet Inferno"));
+        assert!(!titles_strictly_match("Orbitals", "Orbital Strike VR"));
+        assert!(!titles_loosely_match("Metal Slug 3", "Metal Slug 2"));
+        assert!(!titles_loosely_match("Dark Souls", "Dark Souls 2"));
+    }
 }

@@ -81,7 +81,83 @@ pub async fn batch_lookup_synopses(
         }
     }
 
+    // Pass 3: Fuzzy Wikipedia search fallback for games whose folder title had typos,
+    // glued digits/words, missing colons, or missing accents.
+    let still_missing: Vec<(String, String)> = queries
+        .iter()
+        .filter(|(id, _)| !results.contains_key(id))
+        .cloned()
+        .collect();
+
+    for (id, raw_query) in still_missing {
+        let clean = crate::scanner::normalize_title_spacing(&raw_query);
+        if let Some((text, lang)) = fuzzy_search_synopsis(&client, &clean, "en", "video game").await
+        {
+            results.insert(id, (text, lang));
+            continue;
+        }
+        if let Some((text, lang)) = fuzzy_search_synopsis(&client, &clean, "es", "videojuego").await
+        {
+            results.insert(id, (text, lang));
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+
     results
+}
+
+async fn fuzzy_search_synopsis(
+    client: &reqwest::Client,
+    query: &str,
+    lang: &str,
+    disambig: &str,
+) -> Option<(String, String)> {
+    let q = query.trim();
+    if q.is_empty() {
+        return None;
+    }
+    let search_term = format!("{} {}", q, disambig);
+    let encoded = urlencoding::encode(&search_term);
+    let url = format!(
+        "https://{}.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&srlimit=4&format=json&formatversion=2",
+        lang, encoded
+    );
+
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    let items = json
+        .get("query")
+        .and_then(|qo| qo.get("search"))
+        .and_then(|s| s.as_array())?;
+
+    for item in items {
+        let Some(title) = item.get("title").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let lower_t = title.to_lowercase();
+        if lower_t.starts_with("list of ")
+            || lower_t.starts_with("anexo:")
+            || lower_t.contains("(series)")
+            || lower_t.contains("(franchise)")
+            || lower_t.contains("(serie)")
+            || lower_t.contains("disambiguation")
+            || lower_t.contains("desambiguación")
+        {
+            continue;
+        }
+        if !crate::covers::titles_loosely_match(q, title) {
+            continue;
+        }
+
+        let single = vec![("hit".to_string(), title.to_string())];
+        let hits = fetch_batch_for_lang(client, lang, disambig, &single).await;
+        if let Some(text) = hits.get("hit") {
+            if looks_like_video_game(text, title, lang) {
+                return Some((text.clone(), lang.to_uppercase()));
+            }
+        }
+    }
+
+    None
 }
 
 pub async fn fetch_single_synopsis(query: &str) -> Result<(String, String), String> {

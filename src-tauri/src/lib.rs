@@ -495,7 +495,7 @@ async fn fetch_missing_covers(
                 (
                     g.id.clone(),
                     g.title.clone(),
-                    scanner::expand_franchise_prefix(&q),
+                    scanner::expand_franchise_prefix(&scanner::normalize_title_spacing(&q)),
                     g.platform.clone(),
                     g.folder_name.clone(),
                 )
@@ -524,7 +524,7 @@ async fn fetch_missing_covers(
         // 2. IMDb video game poster ranked by console era / remake hints (Switch 2 -> 2025+, Switch -> 2017-2025, etc.)
         // 3. Steam vertical 600x900 (strict exact title match only)
         // 4. Wikipedia batched official box art (fallback)
-        let chosen = if !api_key.trim().is_empty() {
+        let mut chosen = if !api_key.trim().is_empty() {
             match covers::try_steamgriddb_best(&query, &api_key).await {
                 Some(c) => Some(c),
                 None => match covers::try_imdb_best_poster(&query, platform.as_deref(), &folder_name).await {
@@ -544,6 +544,25 @@ async fn fetch_missing_covers(
                 },
             }
         };
+
+        // Fuzzy canonical-title rescue pass for messy folder names (typos, glued digits, missing accents/colons)
+        if chosen.is_none() {
+            if let Some(canon) = covers::resolve_canonical_wiki_title(&query).await {
+                if canon.to_lowercase() != query.to_lowercase() {
+                    chosen = match covers::try_imdb_best_poster(&canon, platform.as_deref(), &folder_name).await {
+                        Some(c) => Some(c),
+                        None => match covers::try_steam_vertical_best(&canon).await {
+                            Some(c) => Some(c),
+                            None => {
+                                let single = vec![(id.clone(), canon.clone())];
+                                let wiki_fb = covers::batch_lookup_wikipedia_covers(&single).await;
+                                wiki_fb.get(&id).cloned()
+                            }
+                        },
+                    };
+                }
+            }
+        }
 
         let outcome = match chosen {
             Some(cand) => covers::download_cover_to_disk(&id, &cand.url)
@@ -630,7 +649,10 @@ async fn fetch_single_synopsis(id: String, state: State<'_, AppState>) -> Result
         }
     };
 
-    let (text, lang) = synopsis::fetch_single_synopsis(&scanner::expand_franchise_prefix(&query)).await?;
+    let (text, lang) = synopsis::fetch_single_synopsis(&scanner::expand_franchise_prefix(
+        &scanner::normalize_title_spacing(&query),
+    ))
+    .await?;
 
     let mut guard = state.library.lock().unwrap();
     let game = guard
@@ -670,7 +692,10 @@ async fn fetch_missing_synopses(
                 } else {
                     g.search_query.clone()
                 };
-                (g.id.clone(), scanner::expand_franchise_prefix(&q))
+                (
+                    g.id.clone(),
+                    scanner::expand_franchise_prefix(&scanner::normalize_title_spacing(&q)),
+                )
             })
             .collect()
     };

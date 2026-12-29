@@ -3,6 +3,12 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 
 type Direction = "up" | "down" | "left" | "right";
+type ButtonName = "a" | "b" | "x" | "y" | "lb" | "rb" | "start";
+
+interface GamepadInputEvent {
+  kind: "dir" | "btn";
+  value: Direction | ButtonName;
+}
 
 const FOCUSABLE_SELECTOR = [
   "button:not(:disabled)",
@@ -13,15 +19,11 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex="0"]',
 ].join(", ");
 
-const STICK_DEADZONE = 0.55;
-const REPEAT_INITIAL_MS = 320;
-const REPEAT_INTERVAL_MS = 105;
 const NAV_SOUND_COOLDOWN_MS = 45;
-
 let lastNavSoundAt = 0;
 
 /**
- * Plays a soft, warm console-style tick natively via Rust (Win32 PlaySoundW).
+ * Plays the subtle Nintendo Switch menu tick natively via Rust (Win32 PlaySoundW).
  * Works immediately with zero WebView2 autoplay restrictions or external audio files.
  */
 function playLibraryNavTick() {
@@ -204,25 +206,6 @@ function focusPreferredTarget() {
   focusElement(activeNav);
 }
 
-function readDirection(gp: Gamepad): Direction | null {
-  const b = gp.buttons;
-  if (b[12]?.pressed) return "up";
-  if (b[13]?.pressed) return "down";
-  if (b[14]?.pressed) return "left";
-  if (b[15]?.pressed) return "right";
-
-  const lx = gp.axes[0] ?? 0;
-  const ly = gp.axes[1] ?? 0;
-  if (Math.abs(lx) > Math.abs(ly)) {
-    if (lx < -STICK_DEADZONE) return "left";
-    if (lx > STICK_DEADZONE) return "right";
-  } else {
-    if (ly < -STICK_DEADZONE) return "up";
-    if (ly > STICK_DEADZONE) return "down";
-  }
-  return null;
-}
-
 function cycleButtons(selector: string, delta: number) {
   const buttons = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(isVisible);
   if (buttons.length === 0) return;
@@ -234,6 +217,12 @@ function cycleButtons(selector: string, delta: number) {
   buttons[nextIdx].click();
 }
 
+/**
+ * Driven exclusively by native Rust controller events (`gamepad-input` / `gamepad-summon`).
+ * Supports XInput (Xbox / Steam Input / BetterJoy) AND raw Windows HID controllers
+ * (Nintendo Switch Pro Controller, DualSense/DS4, generic DirectInput pads) reliably
+ * with zero WebView2 `navigator.getGamepads()` dropouts or double-input glitches.
+ */
 export function useGamepadNav(
   enabled: boolean,
   onOpenSettings: () => void,
@@ -251,43 +240,15 @@ export function useGamepadNav(
       return;
     }
 
-    let rafId: number | null = null;
-    let prevButtons: boolean[] = [];
-    let ignoreHeldUntilRelease = false;
-    let summonCooldownUntil = 0;
-    let lastDir: Direction | null = null;
-    let nextRepeatAt = 0;
     let lastFocusedCard: HTMLElement | null = null;
 
-    const getConnectedGamepad = (): Gamepad | null => {
-      if (typeof navigator.getGamepads !== "function") return null;
-      const pads = navigator.getGamepads();
-      for (const pad of pads) {
-        if (pad && pad.connected) return pad;
-      }
-      return null;
-    };
-
-    const snapshotButtons = (pad: Gamepad | null) => {
-      prevButtons = pad ? pad.buttons.map((b) => b.pressed) : [];
-    };
-
-    const stopLoop = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    };
-
-    const handleAction = (btnIndex: number) => {
+    const handleAction = (btn: ButtonName) => {
       setIsGamepadActive(true);
       const rawActive = document.activeElement as HTMLElement | null;
-      // Never get stuck on internal card sub-buttons
       const active = rawActive?.closest<HTMLElement>(".game-card") ?? rawActive;
       const modal = document.querySelector<HTMLElement>(".modal-panel");
 
-      // A (Cross): confirm / open focused element
-      if (btnIndex === 0) {
+      if (btn === "a") {
         if (!active || active === document.body || (modal && !modal.contains(active))) {
           focusPreferredTarget();
           return;
@@ -301,8 +262,7 @@ export function useGamepadNav(
         return;
       }
 
-      // B (Circle): close modal, blur input, or return focus to sidebar
-      if (btnIndex === 1) {
+      if (btn === "b") {
         const modalClose = document.querySelector<HTMLElement>(".modal-close");
         if (modalClose) {
           modalClose.click();
@@ -324,8 +284,7 @@ export function useGamepadNav(
         return;
       }
 
-      // X (Square): quick Play / Stop on focused game card or Now Playing card
-      if (btnIndex === 2) {
+      if (btn === "x") {
         if (active?.classList.contains("game-card")) {
           active.querySelector<HTMLElement>(".card-play-pill")?.click();
           return;
@@ -343,17 +302,15 @@ export function useGamepadNav(
         return;
       }
 
-      // Y (Triangle): toggle Favorite on focused game card
-      if (btnIndex === 3) {
+      if (btn === "y") {
         if (active?.classList.contains("game-card")) {
           active.querySelector<HTMLElement>(".fav-btn")?.click();
         }
         return;
       }
 
-      // LB / RB (L1 / R1): cycle modal tabs or sidebar collections
-      if (btnIndex === 4 || btnIndex === 5) {
-        const delta = btnIndex === 4 ? -1 : 1;
+      if (btn === "lb" || btn === "rb") {
+        const delta = btn === "lb" ? -1 : 1;
         if (document.querySelector(".modal-panel .tab-btn")) {
           cycleButtons(".modal-panel .tab-btn", delta);
         } else if (!modal) {
@@ -362,8 +319,7 @@ export function useGamepadNav(
         return;
       }
 
-      // Start / Menu: open Settings when no modal is open
-      if (btnIndex === 9 && !modal) {
+      if (btn === "start" && !modal) {
         onOpenSettings();
         setTimeout(() => focusPreferredTarget(), 80);
       }
@@ -373,7 +329,6 @@ export function useGamepadNav(
       setIsGamepadActive(true);
       const modal = document.querySelector<HTMLElement>(".modal-panel");
 
-      // Inside a modal: strict 2D spatial navigation within the modal
       if (modal) {
         const candidates = getModalFocusable(modal);
         if (candidates.length === 0) return;
@@ -388,7 +343,6 @@ export function useGamepadNav(
       }
 
       const rawActive = document.activeElement as HTMLElement | null;
-      // Snap back to the card itself if focus ever landed inside a card sub-button
       const active = rawActive?.closest<HTMLElement>(".game-card") ?? rawActive;
 
       if (!active || active === document.body) {
@@ -401,7 +355,7 @@ export function useGamepadNav(
         return;
       }
 
-      // Zone 1: Library game card grid (exact row/column movement!)
+      // Zone 1: Library game card grid (exact row/column movement)
       if (active.classList.contains("game-card")) {
         const grid = getCardGrid();
         let rowIdx = -1;
@@ -425,7 +379,6 @@ export function useGamepadNav(
             lastFocusedCard = target;
             focusElement(target, true);
           } else {
-            // Left edge of grid -> enter sidebar (Now Playing Stop if running, else active collection)
             const stopBtn = document.querySelector<HTMLElement>(".now-playing-stop");
             const activeNav = document.querySelector<HTMLElement>(".nav-item.active");
             focusElement(stopBtn ?? activeNav);
@@ -439,7 +392,6 @@ export function useGamepadNav(
             lastFocusedCard = target;
             focusElement(target, true);
           }
-          // Right edge of row -> stay put cleanly (never jump to chips!)
           return;
         }
 
@@ -460,7 +412,6 @@ export function useGamepadNav(
             lastFocusedCard = target;
             focusElement(target, true);
           } else {
-            // Top row of grid -> jump to platform chips or topbar
             const chips = getChips();
             if (chips.length > 0) {
               focusElement(nearestByX(active, chips));
@@ -554,129 +505,41 @@ export function useGamepadNav(
         return;
       }
 
-      // Fallback for any other element (e.g. empty-state buttons)
       focusPreferredTarget();
     };
 
-    const tick = (now: number) => {
-      rafId = null;
-      if (!document.hasFocus()) {
-        return;
-      }
-
-      const pad = getConnectedGamepad();
-      if (!pad) {
-        return;
-      }
-
-      if (ignoreHeldUntilRelease || now < summonCooldownUntil) {
-        const anyDown = pad.buttons.some((b) => b.pressed);
-        snapshotButtons(pad);
-        if (!anyDown && now >= summonCooldownUntil) {
-          ignoreHeldUntilRelease = false;
-        }
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-
-      // Suppress single-button UI actions (like RB cycling Ready -> Favorites) while
-      // Select/Back/Minus (8) or Home/Guide (16) is held as part of the summon shortcut
-      const summonModifierHeld = Boolean(
-        pad.buttons[8]?.pressed || pad.buttons[16]?.pressed
-      );
-      if (summonModifierHeld) {
-        snapshotButtons(pad);
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-
-      // Handle fresh button presses
-      for (const idx of [0, 1, 2, 3, 4, 5, 9]) {
-        const pressed = Boolean(pad.buttons[idx]?.pressed);
-        const wasPressed = Boolean(prevButtons[idx]);
-        if (pressed && !wasPressed) {
-          handleAction(idx);
-        }
-      }
-      snapshotButtons(pad);
-
-      // Handle D-Pad / Left Stick directional navigation with repeat
-      const dir = readDirection(pad);
-      if (dir) {
-        if (dir !== lastDir) {
-          moveFocus(dir);
-          lastDir = dir;
-          nextRepeatAt = now + REPEAT_INITIAL_MS;
-        } else if (now >= nextRepeatAt) {
-          moveFocus(dir);
-          nextRepeatAt = now + REPEAT_INTERVAL_MS;
-        }
-      } else {
-        lastDir = null;
-      }
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    const startLoop = (ignoreCurrentlyHeld = false) => {
-      if (!document.hasFocus()) return;
-      const pad = getConnectedGamepad();
-      if (!pad) return;
-      if (ignoreCurrentlyHeld) {
-        ignoreHeldUntilRelease = true;
-        snapshotButtons(pad);
-      }
-      if (rafId === null) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    const onFocus = () => startLoop(true);
-    const onBlur = () => {
-      stopLoop();
-      lastDir = null;
-    };
-    const onGamepadConnected = () => startLoop(true);
-    const onGamepadDisconnected = () => {
-      if (!getConnectedGamepad()) {
-        stopLoop();
-        setIsGamepadActive(false);
-      }
-    };
     const onMouseMove = () => {
       setIsGamepadActive((prev) => (prev ? false : prev));
     };
 
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("gamepadconnected", onGamepadConnected);
-    window.addEventListener("gamepaddisconnected", onGamepadDisconnected);
     window.addEventListener("mousemove", onMouseMove, { passive: true });
+
+    let unlistenInput: (() => void) | undefined;
+    listen<GamepadInputEvent>("gamepad-input", (event) => {
+      const { kind, value } = event.payload;
+      if (kind === "dir") {
+        moveFocus(value as Direction);
+      } else {
+        handleAction(value as ButtonName);
+      }
+    }).then((fn) => {
+      unlistenInput = fn;
+    });
 
     let unlistenSummon: (() => void) | undefined;
     listen("gamepad-summon", () => {
       setIsGamepadActive(true);
-      ignoreHeldUntilRelease = true;
-      summonCooldownUntil = performance.now() + 550;
-      snapshotButtons(getConnectedGamepad());
       onSummon?.();
       setTimeout(() => {
         focusPreferredTarget();
-        startLoop(true);
       }, 110);
     }).then((fn) => {
       unlistenSummon = fn;
     });
 
-    startLoop(true);
-
     return () => {
-      stopLoop();
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("gamepadconnected", onGamepadConnected);
-      window.removeEventListener("gamepaddisconnected", onGamepadDisconnected);
       window.removeEventListener("mousemove", onMouseMove);
+      if (unlistenInput) unlistenInput();
       if (unlistenSummon) unlistenSummon();
     };
   }, [enabled, onOpenSettings, onSummon]);
