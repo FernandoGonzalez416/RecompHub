@@ -23,6 +23,8 @@ export function SettingsModal({
   const [autoScan, setAutoScan] = useState(config.autoScanOnStart ?? false);
   const [gamepadEnabled, setGamepadEnabled] = useState(config.gamepadEnabled ?? true);
   const [gamepadCombo, setGamepadCombo] = useState(config.gamepadCombo || "back_rb");
+  const [discordRpcEnabled, setDiscordRpcEnabled] = useState(config.discordRpcEnabled ?? true);
+  const [discordClientId, setDiscordClientId] = useState(config.discordClientId ?? "");
   const [newFolder, setNewFolder] = useState("");
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -70,6 +72,8 @@ export function SettingsModal({
         autoScanOnStart: autoScan,
         gamepadEnabled,
         gamepadCombo,
+        discordRpcEnabled,
+        discordClientId: discordClientId.trim(),
       });
       onClose();
     } finally {
@@ -241,6 +245,36 @@ export function SettingsModal({
               <div style={{ fontSize: "0.73rem", color: "var(--text-muted)", lineHeight: 1.45 }}>
                 Select / Back / Minus + RB (R1) works reliably without conflicting with Xbox Game Bar or Steam.
               </div>
+            </div>
+          )}
+
+          <div className="toggle-row">
+            <div>
+              <div style={{ fontSize: "0.87rem", fontWeight: 500 }}>
+                Discord Rich Presence
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                Show the active game, platform, elapsed time, and game cover art on your Discord profile.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={discordRpcEnabled}
+              onChange={(e) => setDiscordRpcEnabled(e.target.checked)}
+              aria-label="Enable Discord Rich Presence"
+            />
+          </div>
+
+          {discordRpcEnabled && (
+            <div className="field">
+              <label htmlFor="discord-client-id">Discord Application ID (optional)</label>
+              <input
+                id="discord-client-id"
+                className="input"
+                value={discordClientId}
+                onChange={(e) => setDiscordClientId(e.target.value)}
+                placeholder="Leave blank to use the built-in RecompHub app"
+              />
             </div>
           )}
 

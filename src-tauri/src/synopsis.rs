@@ -99,6 +99,21 @@ pub async fn batch_lookup_synopses(
         if let Some((text, lang)) = fuzzy_search_synopsis(&client, &clean, "es", "videojuego").await
         {
             results.insert(id, (text, lang));
+            continue;
+        }
+        // Final rescue: resolve localized folder names (ES/PT/FR/DE/IT) to their official English title
+        if let Some(en_title) = crate::covers::resolve_canonical_wiki_title(&clean).await {
+            let single = vec![(id.clone(), en_title.clone())];
+            let en_hit = fetch_batch_for_lang(&client, "en", "video game", &single).await;
+            if let Some(text) = en_hit.get(&id) {
+                results.insert(id, (text.clone(), "EN".to_string()));
+                continue;
+            }
+            if let Some((text, lang)) =
+                fuzzy_search_synopsis(&client, &en_title, "en", "video game").await
+            {
+                results.insert(id, (text, lang));
+            }
         }
         tokio::time::sleep(Duration::from_millis(120)).await;
     }
@@ -138,7 +153,9 @@ async fn fuzzy_search_synopsis(
             || lower_t.starts_with("anexo:")
             || lower_t.contains("(series)")
             || lower_t.contains("(franchise)")
+            || lower_t.contains("(franquicia)")
             || lower_t.contains("(serie)")
+            || lower_t.contains("(saga)")
             || lower_t.contains("disambiguation")
             || lower_t.contains("desambiguación")
         {

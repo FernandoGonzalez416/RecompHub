@@ -25,6 +25,8 @@ export interface GameEntry {
   candidates: ExecutableCandidate[];
   coverPath: string | null;
   coverSource: string | null;
+  coverUrl?: string | null;
+  discordCoverUrl?: string | null;
   isFavorite: boolean;
   isHidden: boolean;
   playCount: number;
@@ -46,6 +48,8 @@ export interface AppConfig {
   autoScanOnStart: boolean;
   gamepadEnabled: boolean;
   gamepadCombo: "back_rb" | "guide_rb" | "back_start" | "lb_rb_back" | "guide_start" | string;
+  discordRpcEnabled?: boolean;
+  discordClientId?: string;
   sortBy: "title" | "recent" | "most_played" | "status" | string;
   cardSize: "compact" | "normal" | "large" | string;
 }

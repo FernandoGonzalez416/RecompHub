@@ -1,4 +1,5 @@
 mod covers;
+mod discord_rpc;
 mod gamepad;
 mod launcher;
 mod lnk_parser;
@@ -7,6 +8,7 @@ mod scanner;
 mod storage;
 mod synopsis;
 
+use discord_rpc::{DiscordRpc, PresenceActivity};
 use gamepad::GamepadConfigState;
 use models::{
     AppConfig, CoverBatchProgress, CoverCandidate, GameEntry, GameStatus, LibraryData, ScanSummary,
@@ -22,18 +24,63 @@ use tauri::{AppHandle, Emitter, State};
 struct RunningProcess {
     pid: u32,
     folder_path: String,
+    start_timestamp: i64,
 }
 
 struct AppState {
-    library: Mutex<LibraryData>,
+    library: Arc<Mutex<LibraryData>>,
     running: Arc<Mutex<HashMap<String, RunningProcess>>>,
     gamepad_config: Arc<Mutex<GamepadConfigState>>,
+    discord: Arc<DiscordRpc>,
     _gamepad_shutdown: Arc<AtomicBool>,
 }
 
 fn emit_running_games(app: &AppHandle, running: &Arc<Mutex<HashMap<String, RunningProcess>>>) {
     let ids: Vec<String> = running.lock().unwrap().keys().cloned().collect();
     let _ = app.emit("running-games-changed", ids);
+}
+
+fn sync_discord_presence(
+    library: &Arc<Mutex<LibraryData>>,
+    running: &Arc<Mutex<HashMap<String, RunningProcess>>>,
+    discord: &DiscordRpc,
+) {
+    let next_running = {
+        let guard = running.lock().unwrap();
+        guard
+            .iter()
+            .max_by_key(|(_, rp)| rp.start_timestamp)
+            .map(|(id, rp)| (id.clone(), rp.start_timestamp))
+    };
+
+    match next_running {
+        Some((game_id, start_timestamp)) => {
+            let act = {
+                let lib = library.lock().unwrap();
+                lib.games.iter().find(|g| g.id == game_id).map(|g| {
+                    let discord_img = g
+                        .discord_cover_url
+                        .as_deref()
+                        .filter(|u| covers::is_native_discord_square_url(u))
+                        .map(|u| u.to_string())
+                        .or_else(|| g.cover_url.as_deref().map(covers::to_discord_square_url));
+                    PresenceActivity {
+                        game_id: g.id.clone(),
+                        title: g.title.clone(),
+                        platform: g.platform.clone(),
+                        cover_url: discord_img,
+                        start_timestamp,
+                    }
+                })
+            };
+            if let Some(a) = act {
+                discord.set_activity(a);
+            } else {
+                discord.clear();
+            }
+        }
+        None => discord.clear(),
+    }
 }
 
 #[tauri::command]
@@ -87,7 +134,7 @@ async fn scan_library(state: State<'_, AppState>) -> Result<(LibraryData, ScanSu
 
 #[tauri::command]
 fn launch_game(id: String, app: AppHandle, state: State<AppState>) -> Result<GameEntry, String> {
-    let (exe, wd, args, folder_path) = {
+    let (exe, wd, args, folder_path, title, platform, cover_url, discord_cover_url, cover_source, search_query, folder_name, sgdb_key) = {
         let guard = state.library.lock().unwrap();
         let game = guard
             .games
@@ -103,24 +150,113 @@ fn launch_game(id: String, app: AppHandle, state: State<AppState>) -> Result<Gam
             game.working_dir.clone(),
             game.launch_args.clone(),
             game.folder_path.clone(),
+            game.title.clone(),
+            game.platform.clone(),
+            game.cover_url.clone(),
+            game.discord_cover_url.clone(),
+            game.cover_source.clone(),
+            game.search_query.clone(),
+            game.folder_name.clone(),
+            guard.config.steamgriddb_api_key.clone(),
         )
     };
 
     let mut child = launcher::launch_game_process(&exe, wd.as_deref(), &args)?;
     let pid = child.id();
+    let start_timestamp = chrono::Utc::now().timestamp();
 
-    // Register game as running immediately and notify the UI
+    // Immediately send an existing native 1:1 store asset if we already have one; otherwise use
+    // non-destructive SS512 temporarily while we fetch the real 1:1 store tile in the background.
+    let has_native_square = discord_cover_url
+        .as_deref()
+        .map(covers::is_native_discord_square_url)
+        .unwrap_or(false);
+    let immediate_discord_img = if has_native_square {
+        discord_cover_url.clone()
+    } else {
+        cover_url.as_deref().map(covers::to_discord_square_url)
+    };
+
+    // Register game as running immediately and notify the UI + Discord
     let running_map = Arc::clone(&state.running);
+    let library_arc = Arc::clone(&state.library);
+    let discord_arc = Arc::clone(&state.discord);
     {
         running_map.lock().unwrap().insert(
             id.clone(),
             RunningProcess {
                 pid,
                 folder_path: folder_path.clone(),
+                start_timestamp,
             },
         );
     }
     emit_running_games(&app, &running_map);
+    discord_arc.set_activity(PresenceActivity {
+        game_id: id.clone(),
+        title: title.clone(),
+        platform: platform.clone(),
+        cover_url: immediate_discord_img,
+        start_timestamp,
+    });
+
+    // Fetch a genuine native 1:1 square icon from Nintendo eShop / PlayStation Store / Xbox / iTunes
+    // (or SteamGridDB) exclusively for Discord, without modifying the library's 2:3 cover file.
+    if (!has_native_square || cover_url.is_none()) && cover_source.as_deref() != Some("Local") {
+        let bf_id = id.clone();
+        let bf_query = if search_query.trim().is_empty() {
+            title.clone()
+        } else {
+            search_query.clone()
+        };
+        let bf_platform = platform.clone();
+        let bf_folder = folder_name.clone();
+        let bf_existing_cover = cover_url.clone();
+        let bf_lib = Arc::clone(&library_arc);
+        let bf_discord = Arc::clone(&discord_arc);
+        tauri::async_runtime::spawn(async move {
+            let resolved_cover = match bf_existing_cover {
+                Some(u) => Some(u),
+                None => {
+                    covers::resolve_best_cover_url(
+                        &bf_query,
+                        &sgdb_key,
+                        bf_platform.as_deref(),
+                        &bf_folder,
+                    )
+                    .await
+                }
+            };
+            let resolved_discord = covers::resolve_discord_cover_url(
+                &bf_query,
+                &sgdb_key,
+                bf_platform.as_deref(),
+                &bf_folder,
+                resolved_cover.as_deref(),
+            )
+            .await;
+
+            if resolved_cover.is_some() || resolved_discord.is_some() {
+                {
+                    let mut guard = bf_lib.lock().unwrap();
+                    if let Some(game) = guard.games.iter_mut().find(|g| g.id == bf_id) {
+                        if game.cover_source.as_deref() != Some("Local") {
+                            if game.cover_url.is_none() {
+                                game.cover_url = resolved_cover;
+                            }
+                            if let Some(ref d_url) = resolved_discord {
+                                game.discord_cover_url = Some(d_url.clone());
+                            }
+                            let _ = storage::save_library(&guard);
+                        }
+                    }
+                }
+                if let Some(d_url) = resolved_discord {
+                    bf_discord.update_cover_url(bf_id, d_url);
+                }
+            }
+        });
+    }
 
     // Watch the spawned process in the background (0% CPU while waiting on OS handle).
     // If a launcher exits after spawning a separate game exe inside the same folder,
@@ -169,6 +305,7 @@ fn launch_game(id: String, app: AppHandle, state: State<AppState>) -> Result<Gam
         };
         if removed {
             emit_running_games(&watch_app, &running_map);
+            sync_discord_presence(&library_arc, &running_map, &discord_arc);
         }
     });
 
@@ -209,6 +346,7 @@ async fn stop_game(
     };
 
     emit_running_games(&app, &running_arc);
+    sync_discord_presence(&state.library, &running_arc, &state.discord);
 
     tokio::task::spawn_blocking(move || launcher::stop_game_processes(pid, &folder_path))
         .await
@@ -334,6 +472,9 @@ fn update_config(config: AppConfig, state: State<AppState>) -> Result<AppConfig,
         gp.enabled = config.gamepad_enabled;
         gp.combo = config.gamepad_combo.clone();
     }
+    state
+        .discord
+        .configure(config.discord_rpc_enabled, config.discord_client_id.clone());
     let mut guard = state.library.lock().unwrap();
     guard.config = config.clone();
     storage::save_library(&guard)?;
@@ -376,6 +517,8 @@ async fn set_cover_from_url(
         .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some(source);
+    game.discord_cover_url = None;
+    game.cover_url = Some(url);
     let cloned = game.clone();
     storage::save_library(&guard)?;
     Ok(cloned)
@@ -396,6 +539,8 @@ fn set_cover_from_local_file(
         .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some("Local".to_string());
+    game.cover_url = None;
+    game.discord_cover_url = None;
     let cloned = game.clone();
     storage::save_library(&guard)?;
     Ok(cloned)
@@ -412,6 +557,8 @@ fn remove_cover(id: String, state: State<AppState>) -> Result<GameEntry, String>
         .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = None;
     game.cover_source = None;
+    game.cover_url = None;
+    game.discord_cover_url = None;
     let cloned = game.clone();
     storage::save_library(&guard)?;
     Ok(cloned)
@@ -439,7 +586,7 @@ async fn fetch_single_cover(id: String, state: State<'_, AppState>) -> Result<Ga
         )
     };
 
-    let (saved_path, source, official_title) = covers::auto_download_best_cover(
+    let (saved_path, source, official_title, cover_url) = covers::auto_download_best_cover(
         &id,
         &query,
         &api_key,
@@ -456,6 +603,8 @@ async fn fetch_single_cover(id: String, state: State<'_, AppState>) -> Result<Ga
         .ok_or_else(|| "Game not found.".to_string())?;
     game.cover_path = Some(saved_path);
     game.cover_source = Some(source);
+    game.discord_cover_url = None;
+    game.cover_url = Some(cover_url);
     if !game.is_custom_title {
         if let Some(official) = official_title {
             game.title = official.clone();
@@ -545,21 +694,25 @@ async fn fetch_missing_covers(
             }
         };
 
-        // Fuzzy canonical-title rescue pass for messy folder names (typos, glued digits, missing accents/colons)
+        // Fuzzy canonical-title rescue pass for messy or localized folder names (ES/PT/FR/DE/IT, typos, glued digits)
         if chosen.is_none() {
-            if let Some(canon) = covers::resolve_canonical_wiki_title(&query).await {
-                if canon.to_lowercase() != query.to_lowercase() {
-                    chosen = match covers::try_imdb_best_poster(&canon, platform.as_deref(), &folder_name).await {
+            for canon in covers::resolve_canonical_wiki_titles(&query).await {
+                if canon.to_lowercase() == query.to_lowercase() {
+                    continue;
+                }
+                chosen = match covers::try_imdb_best_poster(&canon, platform.as_deref(), &folder_name).await {
+                    Some(c) => Some(c),
+                    None => match covers::try_steam_vertical_best(&canon).await {
                         Some(c) => Some(c),
-                        None => match covers::try_steam_vertical_best(&canon).await {
-                            Some(c) => Some(c),
-                            None => {
-                                let single = vec![(id.clone(), canon.clone())];
-                                let wiki_fb = covers::batch_lookup_wikipedia_covers(&single).await;
-                                wiki_fb.get(&id).cloned()
-                            }
-                        },
-                    };
+                        None => {
+                            let single = vec![(id.clone(), canon.clone())];
+                            let wiki_fb = covers::batch_lookup_wikipedia_covers(&single).await;
+                            wiki_fb.get(&id).cloned()
+                        }
+                    },
+                };
+                if chosen.is_some() {
+                    break;
                 }
             }
         }
@@ -574,13 +727,13 @@ async fn fetch_missing_covers(
                     } else {
                         None
                     };
-                    (p, cand.source, official)
+                    (p, cand.source, official, cand.url)
                 }),
             None => Err("No exact match".to_string()),
         };
 
         match outcome {
-            Ok((saved_path, source, official_title)) => {
+            Ok((saved_path, source, official_title, cover_url)) => {
                 downloaded += 1;
                 let mut resolved_display_title = title.clone();
                 {
@@ -588,6 +741,8 @@ async fn fetch_missing_covers(
                     if let Some(game) = guard.games.iter_mut().find(|g| g.id == id) {
                         game.cover_path = Some(saved_path.clone());
                         game.cover_source = Some(source.clone());
+                        game.discord_cover_url = None;
+                        game.cover_url = Some(cover_url);
                         if !game.is_custom_title {
                             if let Some(official) = official_title {
                                 game.title = official.clone();
@@ -732,6 +887,8 @@ fn clear_cover_cache(state: State<AppState>) -> Result<usize, String> {
     for g in guard.games.iter_mut() {
         g.cover_path = None;
         g.cover_source = None;
+        g.cover_url = None;
+        g.discord_cover_url = None;
     }
     storage::save_library(&guard)?;
     Ok(removed)
@@ -789,6 +946,11 @@ pub fn run() {
         enabled: initial.config.gamepad_enabled,
         combo: initial.config.gamepad_combo.clone(),
     }));
+    let discord = Arc::new(DiscordRpc::spawn(
+        initial.config.discord_rpc_enabled,
+        initial.config.discord_client_id.clone(),
+    ));
+    let discord_on_exit = Arc::clone(&discord);
     let gamepad_shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_on_exit = Arc::clone(&gamepad_shutdown);
     let gp_setup = Arc::clone(&gamepad_config);
@@ -798,9 +960,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
-            library: Mutex::new(initial),
+            library: Arc::new(Mutex::new(initial)),
             running: Arc::new(Mutex::new(HashMap::new())),
             gamepad_config,
+            discord,
             _gamepad_shutdown: gamepad_shutdown,
         })
         .setup(move |app| {
@@ -814,6 +977,7 @@ pub fn run() {
         .on_window_event(move |_win, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 shutdown_on_exit.store(true, Ordering::Relaxed);
+                discord_on_exit.shutdown();
             }
         })
         .invoke_handler(tauri::generate_handler![

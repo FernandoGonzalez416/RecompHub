@@ -294,28 +294,88 @@ async fn fetch_wikipedia_release_year(client: &reqwest::Client, query: &str) -> 
     re.find(content).map(|m| m.as_str().to_string())
 }
 
-/// Resolves a canonical Wikipedia video game title using fuzzy search (`list=search`)
-/// when exact page lookup misses due to typos, missing spaces, accents, or abbreviations.
+/// Resolves canonical English Wikipedia video game title(s) using fuzzy search (`list=search`)
+/// across English first, then Spanish, Portuguese, French, German, and Italian Wikipedia
+/// (using `redirecttitle` + `langlinks=en`) when exact lookup misses due to typos, subtitles,
+/// missing spaces, accents, or localized folder names.
 pub async fn resolve_canonical_wiki_title(query: &str) -> Option<String> {
-    let client = build_client().ok()?;
-    search_wikipedia_canonical_title(&client, query).await
+    resolve_canonical_wiki_titles(query)
+        .await
+        .into_iter()
+        .next()
 }
 
-async fn search_wikipedia_canonical_title(
+pub async fn resolve_canonical_wiki_titles(query: &str) -> Vec<String> {
+    let Ok(client) = build_client() else {
+        return Vec::new();
+    };
+    search_wikipedia_canonical_titles(&client, query).await
+}
+
+async fn search_wikipedia_canonical_titles(
     client: &reqwest::Client,
     query: &str,
-) -> Option<String> {
+) -> Vec<String> {
     let clean = crate::scanner::normalize_title_spacing(query);
     let q = clean.trim();
     if q.is_empty() {
-        return None;
+        return Vec::new();
     }
 
-    let search_term = format!("{} video game", q);
+    let mut out: Vec<String> = Vec::new();
+
+    // Pass 1: English Wikipedia fuzzy search
+    if let Some(hit) = search_wikipedia_single_lang(client, "en", "video game", q).await {
+        out.push(hit);
+        return out;
+    }
+
+    // Pass 2: Localized Wikipedia editions + `langlinks=en` translation
+    for (lang, disambig) in [
+        ("es", "videojuego"),
+        ("pt", "jogo eletrônico"),
+        ("fr", "jeu vidéo"),
+        ("de", "Computerspiel"),
+        ("it", "videogioco"),
+    ] {
+        if let Some(local_hit) = search_wikipedia_single_lang(client, lang, disambig, q).await {
+            let canon_local = canonical_title(&local_hit);
+            if let Some(en_title) = fetch_wikipedia_en_langlink(client, lang, &local_hit).await {
+                let canon_en = canonical_title(&en_title);
+                if canon_local.len() > canon_en.len()
+                    && canon_local
+                        .to_lowercase()
+                        .starts_with(&canon_en.to_lowercase())
+                {
+                    out.push(canon_local);
+                    out.push(canon_en);
+                } else {
+                    out.push(canon_en);
+                    if !out.iter().any(|x| x.eq_ignore_ascii_case(&canon_local)) {
+                        out.push(canon_local);
+                    }
+                }
+            } else {
+                out.push(canon_local);
+            }
+            break;
+        }
+    }
+
+    out
+}
+
+async fn search_wikipedia_single_lang(
+    client: &reqwest::Client,
+    lang: &str,
+    disambig: &str,
+    q: &str,
+) -> Option<String> {
+    let search_term = format!("{} {}", q, disambig);
     let encoded = urlencoding::encode(&search_term);
     let url = format!(
-        "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&srlimit=5&format=json&formatversion=2",
-        encoded
+        "https://{}.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&srprop=snippet|redirecttitle&srlimit=5&format=json&formatversion=2",
+        lang, encoded
     );
 
     let json = get_json_with_retry(client, &url).await.ok()?;
@@ -330,10 +390,26 @@ async fn search_wikipedia_canonical_title(
         };
         let lower_t = title.to_lowercase();
         if lower_t.starts_with("list of ")
+            || lower_t.starts_with("anexo:")
+            || lower_t.starts_with("liste der ")
+            || lower_t.starts_with("liste des ")
+            || lower_t.starts_with("lista de ")
+            || lower_t.starts_with("lista di ")
             || lower_t.contains("(series)")
             || lower_t.contains("(franchise)")
+            || lower_t.contains("(franquicia)")
+            || lower_t.contains("(franquia)")
+            || lower_t.contains("(serie)")
+            || lower_t.contains("(série)")
+            || lower_t.contains("(saga)")
             || lower_t.contains("(disambiguation)")
+            || lower_t.contains("(desambiguación)")
+            || lower_t.contains("(desambiguação)")
+            || lower_t.contains("(homonymie)")
+            || lower_t.contains("(begriffsklärung)")
+            || lower_t.contains("(disambigua)")
             || lower_t.contains("characters")
+            || lower_t.contains("personajes")
             || lower_t.contains("soundtrack")
         {
             continue;
@@ -344,17 +420,45 @@ async fn search_wikipedia_canonical_title(
             .unwrap_or("")
             .to_lowercase();
         let seems_game = lower_t.contains("video game")
+            || lower_t.contains("videojuego")
+            || lower_t.contains("jogo")
+            || lower_t.contains("jeu vidéo")
+            || lower_t.contains("computerspiel")
+            || lower_t.contains("videogioco")
             || snippet.contains("video game")
+            || snippet.contains("videojuego")
+            || snippet.contains("jogo eletrônico")
+            || snippet.contains("jeu vidéo")
+            || snippet.contains("computerspiel")
+            || snippet.contains("videogioco")
             || snippet.contains("developed by")
+            || snippet.contains("desarrollado por")
+            || snippet.contains("desenvolvido por")
+            || snippet.contains("développé par")
+            || snippet.contains("entwickelt")
+            || snippet.contains("sviluppato da")
             || snippet.contains("published by")
+            || snippet.contains("publicado por")
+            || snippet.contains("édité par")
+            || snippet.contains("veröffentlicht")
+            || snippet.contains("pubblicato da")
             || snippet.contains("arcade")
             || snippet.contains("playstation")
             || snippet.contains("nintendo")
-            || snippet.contains("xbox");
+            || snippet.contains("xbox")
+            || snippet.contains("popcap")
+            || snippet.contains("tower defense")
+            || snippet.contains("defensa de torres");
         if !seems_game {
             continue;
         }
-        if titles_loosely_match(q, title) {
+
+        let redirect_title = item.get("redirecttitle").and_then(|v| v.as_str());
+        if titles_loosely_match(q, title)
+            || redirect_title
+                .map(|rt| titles_loosely_match(q, rt))
+                .unwrap_or(false)
+        {
             return Some(canonical_title(title));
         }
     }
@@ -362,8 +466,74 @@ async fn search_wikipedia_canonical_title(
     None
 }
 
+async fn fetch_wikipedia_en_langlink(
+    client: &reqwest::Client,
+    src_lang: &str,
+    title: &str,
+) -> Option<String> {
+    let encoded = urlencoding::encode(title);
+    let url = format!(
+        "https://{}.wikipedia.org/w/api.php?action=query&titles={}&prop=langlinks&lllang=en&format=json&formatversion=2",
+        src_lang, encoded
+    );
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    json.get("query")
+        .and_then(|q| q.get("pages"))
+        .and_then(|p| p.as_array())
+        .and_then(|a| a.first())
+        .and_then(|page| page.get("langlinks"))
+        .and_then(|ll| ll.as_array())
+        .and_then(|a| a.first())
+        .and_then(|item| item.get("title"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+}
+
+/// Returns true if two normalized words are identical or within edit distance 1 (for words >= 5 chars),
+/// catching cross-language cognates and minor typos (e.g. `plantas` ~ `plants`, `zombis` ~ `zombies`,
+/// `blodborne` ~ `bloodborne`).
+fn tokens_similar(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let al = a.len();
+    let bl = b.len();
+    if al < 5 || bl < 5 || al.abs_diff(bl) > 1 {
+        return false;
+    }
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    let mut i = 0;
+    let mut j = 0;
+    let mut edits = 0;
+    while i < ac.len() && j < bc.len() {
+        if ac[i] == bc[j] {
+            i += 1;
+            j += 1;
+        } else {
+            edits += 1;
+            if edits > 1 {
+                return false;
+            }
+            if ac.len() > bc.len() {
+                i += 1;
+            } else if bc.len() > ac.len() {
+                j += 1;
+            } else {
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    if i < ac.len() || j < bc.len() {
+        edits += 1;
+    }
+    edits <= 1
+}
+
 /// Checks whether a candidate title is a safe, high-confidence match for a messy query
-/// (handles typos, missing spaces, missing colons, and missing accents without grabbing unrelated games).
+/// (handles typos, missing spaces, missing colons, subtitles, cross-language cognates,
+/// and missing accents without grabbing unrelated games or wrong numbered sequels).
 pub fn titles_loosely_match(query: &str, candidate: &str) -> bool {
     let q_tokens = title_tokens(query);
     let c_tokens = title_tokens(candidate);
@@ -397,11 +567,27 @@ pub fn titles_loosely_match(query: &str, candidate: &str) -> bool {
         return false;
     }
 
+    // Main title before colon match (e.g. "Plantas vs Zombies 2" vs "Plants vs. Zombies 2: It's About Time")
+    if !query.contains(':') {
+        if let Some((main_part, _)) = candidate.split_once(':') {
+            let main_tokens = title_tokens(main_part);
+            if !main_tokens.is_empty()
+                && main_tokens.len() == q_tokens.len()
+                && q_tokens
+                    .iter()
+                    .zip(main_tokens.iter())
+                    .all(|(qt, mt)| tokens_similar(qt, mt))
+            {
+                return true;
+            }
+        }
+    }
+
     // High token overlap check (all query tokens present when extra candidate tokens are 4-digit years,
     // e.g. "Cyberpunk" -> "Cyberpunk 2077", otherwise require >= 75% overlap).
     let matched = q_tokens
         .iter()
-        .filter(|qt| c_tokens.iter().any(|ct| ct == *qt))
+        .filter(|qt| c_tokens.iter().any(|ct| tokens_similar(qt, ct)))
         .count();
     let ratio = (matched * 100) / q_tokens.len().max(c_tokens.len());
     if ratio >= 75 {
@@ -411,7 +597,7 @@ pub fn titles_loosely_match(query: &str, candidate: &str) -> bool {
         && q_nums.is_empty()
         && c_tokens
             .iter()
-            .filter(|ct| !q_tokens.contains(ct))
+            .filter(|ct| !q_tokens.iter().any(|qt| tokens_similar(qt, ct)))
             .all(|ct| ct.len() == 4 && ct.chars().all(|c| c.is_ascii_digit()))
 }
 
@@ -690,24 +876,29 @@ pub async fn search_covers(
         results.push(exact_cand.clone());
     }
 
-    // Fuzzy rescue pass: if nothing matched yet (typos, glued words, missing accents/colons),
-    // ask Wikipedia search for the official game title and retry IMDb + Steam + Wikipedia.
+    // Fuzzy rescue pass: if nothing matched yet (typos, glued words, subtitles, missing accents,
+    // or non-English folder names like "Plantas vs Zombies 2"), ask English/Spanish Wikipedia
+    // for canonical title(s) and retry IMDb + Steam + Wikipedia.
     if results.is_empty() {
-        if let Some(canon) = search_wikipedia_canonical_title(&client, lookup_query).await {
-            if canon.to_lowercase() != lookup_query.to_lowercase() {
-                let canon_single = vec![("single".to_string(), canon.clone())];
-                let (imdb_fb, steam_fb, wiki_fb) = tokio::join!(
-                    search_imdb_with_client(&client, &canon, None, platform, folder_name),
-                    search_steam_store(&client, &canon),
-                    batch_lookup_wikipedia_covers(&canon_single)
-                );
-                results.extend(imdb_fb);
-                if let Ok(mut items) = steam_fb {
-                    results.append(&mut items);
-                }
-                if let Some(cand) = wiki_fb.get("single") {
-                    results.push(cand.clone());
-                }
+        for canon in search_wikipedia_canonical_titles(&client, lookup_query).await {
+            if canon.to_lowercase() == lookup_query.to_lowercase() {
+                continue;
+            }
+            let canon_single = vec![("single".to_string(), canon.clone())];
+            let (imdb_fb, steam_fb, wiki_fb) = tokio::join!(
+                search_imdb_with_client(&client, &canon, None, platform, folder_name),
+                search_steam_store(&client, &canon),
+                batch_lookup_wikipedia_covers(&canon_single)
+            );
+            results.extend(imdb_fb);
+            if let Ok(mut items) = steam_fb {
+                results.append(&mut items);
+            }
+            if let Some(cand) = wiki_fb.get("single") {
+                results.push(cand.clone());
+            }
+            if !results.is_empty() {
+                break;
             }
         }
     }
@@ -729,14 +920,14 @@ pub fn canonical_title(raw: &str) -> String {
 }
 
 /// Automatically downloads the single best cover art for a game into disk cache,
-/// returning `(saved_path, source, canonical_official_title)`.
+/// returning `(saved_path, source, canonical_official_title, remote_url)`.
 pub async fn auto_download_best_cover(
     game_id: &str,
     query: &str,
     steamgriddb_api_key: &str,
     platform: Option<&str>,
     folder_name: &str,
-) -> Result<(String, String, Option<String>), String> {
+) -> Result<(String, String, Option<String>, String), String> {
     let candidates = search_covers(query, steamgriddb_api_key, platform, folder_name).await?;
     if candidates.is_empty() {
         return Err(format!("No cover art found for \"{}\".", query));
@@ -766,7 +957,7 @@ pub async fn auto_download_best_cover(
                 } else {
                     None
                 };
-                return Ok((path, candidate.source, official));
+                return Ok((path, candidate.source, official, candidate.url));
             }
             Err(e) => last_err = e,
         }
@@ -777,6 +968,453 @@ pub async fn auto_download_best_cover(
     } else {
         last_err
     })
+}
+
+/// Returns true if a URL is a genuine native 1:1 store/icon asset (not a cropped poster).
+pub fn is_native_discord_square_url(url: &str) -> bool {
+    let lower = url.trim().to_lowercase();
+    lower.contains("nintendo.com/eu/media/images")
+        || lower.contains("vulcan.dl.playstation.net")
+        || lower.contains("apollo2.dl.playstation.net")
+        || lower.contains("store-images.s-microsoft.com")
+        || lower.contains("mzstatic.com")
+        || lower.contains("steamgriddb.com")
+        || lower.contains("cdn.discordapp.com/app-icons")
+}
+
+/// Non-destructive fallback for IMDb/Amazon image URLs when no native 1:1 store tile exists:
+/// uses `FMpng_SS512_.png` (transparent PNG padding inside 512x512 — zero white bars on
+/// Discord's dark UI, and zero cropping of faces or logos).
+pub fn to_discord_square_url(url: &str) -> String {
+    static IMDB_VER_RE: OnceLock<Regex> = OnceLock::new();
+    let trimmed = url.trim();
+    if trimmed.contains("media-amazon.com") && trimmed.contains("._V1_") {
+        let re = IMDB_VER_RE.get_or_init(|| Regex::new(r"\._V1_[^/]*\.[a-zA-Z0-9]+$").unwrap());
+        return re.replace(trimmed, "._V1_QL85_FMpng_SS512_.png").to_string();
+    }
+    trimmed.to_string()
+}
+
+/// Searches official storefronts for a genuine, natively composed 1:1 square image
+/// specifically for Discord Rich Presence, leaving the library's 2:3 cover untouched.
+///
+/// Priority:
+/// 1. SteamGridDB 512x512/1024x1024 square grid (if API key configured)
+/// 2. Official console storefront matching the port's platform hint:
+///    - Nintendo eShop EU (`image_url_sq_s`, 500x500 native 1:1)
+///    - PlayStation Store (`vulcan`/`apollo2`, up to 1024x1024 native 1:1)
+///    - Xbox / Microsoft Store (`store-images.s-microsoft.com`, 512x512 native 1:1)
+///    - Apple App Store / iTunes (`artworkUrl512`, 512x512 native 1:1)
+/// 3. Remaining official storefronts (for multiplatform ports & PC games)
+/// 4. Non-destructive `SS512` fallback from the existing remote cover URL
+pub async fn resolve_discord_cover_url(
+    query: &str,
+    steamgriddb_api_key: &str,
+    platform: Option<&str>,
+    folder_name: &str,
+    existing_cover_url: Option<&str>,
+) -> Option<String> {
+    let client = build_client().ok()?;
+    let normalized = crate::scanner::normalize_title_spacing(query);
+    let expanded = crate::scanner::expand_franchise_prefix(&normalized);
+    let q = expanded.trim();
+    let plat = platform.unwrap_or("").to_lowercase();
+
+    if !steamgriddb_api_key.trim().is_empty() {
+        if let Some(sq) =
+            search_steamgriddb_square(&client, q, steamgriddb_api_key.trim()).await
+        {
+            return Some(sq);
+        }
+    }
+
+    // Order official 1:1 storefronts by the game's platform hint so exclusives hit on the first call
+    // and multiplatform games get the cleanest icon for their original console.
+    let mut order: Vec<&str> = if plat.contains("switch")
+        || plat.contains("wii")
+        || plat.contains("3ds")
+        || plat.contains("gamecube")
+        || plat.contains("gc")
+        || plat.contains("n64")
+        || plat.contains("nintendo")
+    {
+        vec!["nintendo", "xbox", "ps", "itunes"]
+    } else if plat.contains("ps4") || plat.contains("ps3") || plat.contains("ps2") || plat.contains("ps1") || plat.contains("vita") {
+        vec!["ps", "xbox", "nintendo", "itunes"]
+    } else if plat.contains("xbox") || plat.contains("x360") {
+        vec!["xbox", "ps", "nintendo", "itunes"]
+    } else {
+        vec!["itunes", "xbox", "nintendo", "ps"]
+    };
+    let _ = folder_name;
+
+    // Also try querying with the English canonical title if the first pass misses (localized folder names)
+    let mut query_attempts = vec![q.to_string()];
+    for src in order.drain(..) {
+        let hit = query_square_store(&client, src, q, &plat).await;
+        if let Some(url) = hit {
+            return Some(url);
+        }
+    }
+
+    if let Some(canon) = search_wikipedia_canonical_titles(&client, q)
+        .await
+        .into_iter()
+        .next()
+    {
+        if !canon.eq_ignore_ascii_case(q) {
+            query_attempts.push(canon);
+        }
+    }
+    if query_attempts.len() > 1 {
+        let canon = &query_attempts[1];
+        for src in ["nintendo", "ps", "xbox", "itunes"] {
+            if let Some(url) = query_square_store(&client, src, canon, &plat).await {
+                return Some(url);
+            }
+        }
+    }
+
+    existing_cover_url
+        .map(str::trim)
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .map(to_discord_square_url)
+}
+
+async fn query_square_store(
+    client: &reqwest::Client,
+    store: &str,
+    query: &str,
+    plat_lower: &str,
+) -> Option<String> {
+    match store {
+        "nintendo" => search_nintendo_eu_square(client, query, plat_lower).await,
+        "ps" => search_playstation_store_square(client, query, plat_lower).await,
+        "xbox" => search_xbox_store_square(client, query).await,
+        "itunes" => search_itunes_square(client, query).await,
+        _ => None,
+    }
+}
+
+/// Nintendo eShop EU public search API — returns official 500x500 1:1 square artwork
+/// (`SQ_` / `1x1_`) across Switch 2, Switch, Wii U, 3DS, Wii, GameCube, and N64.
+async fn search_nintendo_eu_square(
+    client: &reqwest::Client,
+    query: &str,
+    plat_lower: &str,
+) -> Option<String> {
+    let encoded = urlencoding::encode(query);
+    let url = format!(
+        "https://searching.nintendo-europe.com/en/select?q={}&wt=json&rows=8&fq=type:GAME",
+        encoded
+    );
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    let docs = json
+        .get("response")
+        .and_then(|r| r.get("docs"))
+        .and_then(|d| d.as_array())?;
+
+    let mut best: Option<(i32, String)> = None;
+    for doc in docs {
+        let Some(title) = doc.get("title").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let lower_t = title.to_lowercase();
+        if lower_t.contains("soundtrack")
+            || lower_t.contains("demo")
+            || lower_t.contains("dlc")
+            || lower_t.contains("upgrade pack")
+        {
+            continue;
+        }
+        let Some(sq_url) = doc
+            .get("image_url_sq_s")
+            .and_then(|v| v.as_str())
+            .filter(|u| u.starts_with("https://"))
+        else {
+            continue;
+        };
+
+        let strict = titles_strictly_match(query, title);
+        let loose = !strict && titles_loosely_match(query, title);
+        if !strict && !loose {
+            continue;
+        }
+
+        let mut score: i32 = if strict { 100 } else { 60 };
+        let sq_lower = sq_url.to_lowercase();
+        if plat_lower.contains("switch 2") {
+            if sq_lower.contains("switch_2") || sq_lower.contains("nswitch2") {
+                score += 60;
+            }
+        } else if plat_lower.contains("switch") && !plat_lower.contains("wii u") {
+            if sq_lower.contains("nswitch_") && !sq_lower.contains("nswitch2") {
+                score += 60;
+            }
+        } else if plat_lower.contains("wii u") && sq_lower.contains("wiiu") {
+            score += 60;
+        } else if plat_lower.contains("3ds") && sq_lower.contains("3ds") {
+            score += 60;
+        } else if plat_lower.contains("n64") && sq_lower.contains("n64") {
+            score += 60;
+        }
+        // Prefer standard edition over bundled "Nintendo Switch 2 Edition" when platform isn't Switch 2
+        if !plat_lower.contains("switch 2") && lower_t.contains("switch 2 edition") {
+            score -= 25;
+        }
+
+        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, sq_url.to_string()));
+        }
+    }
+
+    best.map(|(_, u)| u)
+}
+
+/// PlayStation Store public Chihiro search API — returns official up to 1024x1024 1:1 square art.
+async fn search_playstation_store_square(
+    client: &reqwest::Client,
+    query: &str,
+    plat_lower: &str,
+) -> Option<String> {
+    let encoded = urlencoding::encode(query);
+    let url = format!(
+        "https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/US/en/999/{}?size=20&start=0&game_content_type=games",
+        encoded
+    );
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    let links = json.get("links").and_then(|v| v.as_array())?;
+
+    let mut best: Option<(i32, String)> = None;
+    for item in links {
+        let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let content_type = item
+            .get("game_contentType")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if content_type.contains("soundtrack")
+            || content_type.contains("costume")
+            || content_type.contains("avatar")
+            || content_type.contains("theme")
+            || content_type.contains("add-on")
+        {
+            continue;
+        }
+        let lower_n = name.to_lowercase();
+        if lower_n.contains("soundtrack")
+            || lower_n.contains("psp")
+            || lower_n.contains("demo")
+            || lower_n.contains("dlc")
+            || lower_n.contains("costume")
+        {
+            continue;
+        }
+        let Some(img_url) = item
+            .get("images")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|img| img.get("url"))
+            .and_then(|v| v.as_str())
+            .filter(|u| u.starts_with("https://"))
+        else {
+            continue;
+        };
+
+        let strict = titles_strictly_match(query, name);
+        if !strict {
+            continue;
+        }
+
+        let mut score: i32 = 100;
+        // Strongly prefer crisp 1024x1024 vulcan assets over legacy 240x240 apollo2 PS3/Vita icons
+        if img_url.contains("vulcan.dl.playstation.net") {
+            score += 80;
+        } else if img_url.contains("apollo2.dl.playstation.net") {
+            score += 10;
+        }
+        if content_type == "full game" {
+            score += 25;
+        }
+        if (plat_lower.contains("ps4") || plat_lower.contains("remaster"))
+            && lower_n.contains("remastered")
+        {
+            score += 30;
+        }
+
+        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, img_url.to_string()));
+        }
+    }
+
+    best.map(|(_, u)| u)
+}
+
+/// Microsoft / Xbox Store public autosuggest API — returns official 512x512 1:1 square tiles.
+async fn search_xbox_store_square(client: &reqwest::Client, query: &str) -> Option<String> {
+    let encoded = urlencoding::encode(query);
+    let url = format!(
+        "https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest?market=US&languages=en-US&productFamilyNames=Games&query={}",
+        encoded
+    );
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    let groups = json.get("Results").and_then(|v| v.as_array())?;
+
+    for group in groups {
+        let Some(products) = group.get("Products").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for prod in products {
+            let Some(title) = prod.get("Title").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !titles_strictly_match(query, title) {
+                continue;
+            }
+            let Some(raw_icon) = prod.get("Icon").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if raw_icon.is_empty() {
+                continue;
+            }
+            let full = if raw_icon.starts_with("//") {
+                format!("https:{}?w=512&h=512", raw_icon)
+            } else if raw_icon.starts_with("https://") {
+                format!("{}?w=512&h=512", raw_icon)
+            } else {
+                continue;
+            };
+            return Some(full);
+        }
+    }
+
+    None
+}
+
+/// Apple App Store / iTunes Search API — returns official 512x512 1:1 square icons
+/// (great for mobile/multiplatform ports like Plants vs. Zombies 2, Metal Slug X/3, etc.).
+async fn search_itunes_square(client: &reqwest::Client, query: &str) -> Option<String> {
+    let encoded = urlencoding::encode(query);
+    let url = format!(
+        "https://itunes.apple.com/search?term={}&entity=software&limit=6",
+        encoded
+    );
+    let json = get_json_with_retry(client, &url).await.ok()?;
+    let items = json.get("results").and_then(|v| v.as_array())?;
+
+    for item in items {
+        let Some(name) = item.get("trackName").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let genre = item
+            .get("primaryGenreName")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !genre.is_empty() && !genre.contains("game") {
+            continue;
+        }
+        let lower_n = name.to_lowercase();
+        if lower_n.contains("guide")
+            || lower_n.contains("wiki")
+            || lower_n.contains("companion")
+            || lower_n.contains("wallpaper")
+        {
+            continue;
+        }
+        if !titles_strictly_match(query, name) && !titles_loosely_match(query, name) {
+            continue;
+        }
+        let art = item
+            .get("artworkUrl512")
+            .and_then(|v| v.as_str())
+            .or_else(|| item.get("artworkUrl100").and_then(|v| v.as_str()))?;
+        if art.starts_with("https://") {
+            return Some(art.replace("100x100bb", "512x512bb"));
+        }
+    }
+
+    None
+}
+
+async fn search_steamgriddb_square(
+    client: &reqwest::Client,
+    query: &str,
+    api_key: &str,
+) -> Option<String> {
+    let encoded = urlencoding::encode(query);
+    let search_url = format!(
+        "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
+        encoded
+    );
+    let search_json: Value = client
+        .get(&search_url)
+        .bearer_auth(api_key)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let sgdb_id = search_json
+        .get("data")
+        .and_then(|d| d.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|item| item.get("id"))
+        .and_then(|v| v.as_u64())?;
+
+    let grids_url = format!(
+        "https://www.steamgriddb.com/api/v2/grids/game/{}?dimensions=512x512,1024x1024&types=static",
+        sgdb_id
+    );
+    let grids_json: Value = client
+        .get(&grids_url)
+        .bearer_auth(api_key)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+
+    grids_json
+        .get("data")
+        .and_then(|d| d.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|item| item.get("url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+}
+
+/// Resolves the best remote HTTPS cover URL for a game without touching disk
+/// (used to backfill Discord Rich Presence images for previously cached games).
+pub async fn resolve_best_cover_url(
+    query: &str,
+    steamgriddb_api_key: &str,
+    platform: Option<&str>,
+    folder_name: &str,
+) -> Option<String> {
+    let candidates = search_covers(query, steamgriddb_api_key, platform, folder_name)
+        .await
+        .ok()?;
+    let mut ranked = candidates;
+    ranked.sort_by_key(|c| match (c.source.as_str(), c.is_vertical) {
+        ("SteamGridDB", true) => 0,
+        ("IMDb", true) => 1,
+        ("Steam", true) => 2,
+        ("Wikipedia", true) => 3,
+        ("Wikipedia", false) => 4,
+        ("IMDb", false) => 5,
+        ("SteamGridDB", false) => 6,
+        ("Steam", false) => 7,
+        _ => 8,
+    });
+    ranked
+        .into_iter()
+        .find(|c| c.url.starts_with("https://") || c.url.starts_with("http://"))
+        .map(|c| c.url)
 }
 
 pub async fn download_cover_to_disk(game_id: &str, url: &str) -> Result<String, String> {
@@ -1093,6 +1731,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn converts_imdb_url_to_square_discord_crop() {
+        let poster = "https://m.media-amazon.com/images/M/MV5BM2QxNjZlYTEtOWVkNC00OGUxLTgwNjMtN2Y4Y2ZjMzcwZjIxXkEyXkFqcGc@._V1_QL85_UX600_.jpg";
+        assert_eq!(
+            to_discord_square_url(poster),
+            "https://m.media-amazon.com/images/M/MV5BM2QxNjZlYTEtOWVkNC00OGUxLTgwNjMtN2Y4Y2ZjMzcwZjIxXkEyXkFqcGc@._V1_QL85_FMpng_SS512_.png"
+        );
+
+        assert!(is_native_discord_square_url(
+            "https://vulcan.dl.playstation.net/img/rnd/202011/0711/p8JCvA8692BICXAPoyylh7ed.png"
+        ));
+        assert!(is_native_discord_square_url(
+            "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/mariokartworld/1x1_NSwitch2_MarioKartWorld_image500w.jpg"
+        ));
+        assert!(!is_native_discord_square_url(poster));
+
+        let steam = "https://cdn.cloudflare.steamstatic.com/steam/apps/12345/library_600x900.jpg";
+        assert_eq!(to_discord_square_url(steam), steam);
+    }
+
+    #[test]
     fn matches_glued_digits_accents_and_roman_numerals() {
         assert!(titles_strictly_match("Metal Slug3", "Metal Slug 3"));
         assert!(titles_strictly_match("MetalSlug3", "Metal Slug 3"));
@@ -1101,11 +1759,14 @@ mod tests {
         assert!(titles_strictly_match("Final Fantasy IX", "Final Fantasy 9"));
         assert!(titles_loosely_match("metalslug3", "Metal Slug 3"));
         assert!(titles_loosely_match("Cyberpunk", "Cyberpunk 2077"));
+        assert!(titles_loosely_match("Plantas vs Zombies 2", "Plants vs. Zombies 2: It's About Time"));
+        assert!(titles_loosely_match("Plants vs Zombies 2", "Plants vs. Zombies 2: It's About Time"));
 
         // Reject false positives and wrong numbered sequels
         assert!(!titles_strictly_match("Dante's Inferno", "Dantes Bullet Inferno"));
         assert!(!titles_strictly_match("Orbitals", "Orbital Strike VR"));
         assert!(!titles_loosely_match("Metal Slug 3", "Metal Slug 2"));
         assert!(!titles_loosely_match("Dark Souls", "Dark Souls 2"));
+        assert!(!titles_loosely_match("Plantas vs Zombies 2", "Plants vs. Zombies"));
     }
 }

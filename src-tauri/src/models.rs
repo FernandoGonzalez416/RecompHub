@@ -39,6 +39,10 @@ pub struct GameEntry {
     pub candidates: Vec<ExecutableCandidate>,
     pub cover_path: Option<String>,
     pub cover_source: Option<String>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    pub discord_cover_url: Option<String>,
     pub is_favorite: bool,
     pub is_hidden: bool,
     pub play_count: u32,
@@ -67,6 +71,10 @@ pub struct AppConfig {
     pub gamepad_enabled: bool,
     #[serde(default = "default_gamepad_combo")]
     pub gamepad_combo: String, // "back_rb" | "guide_rb" | "back_start" | "lb_rb_back" | "guide_start"
+    #[serde(default = "default_true")]
+    pub discord_rpc_enabled: bool,
+    #[serde(default)]
+    pub discord_client_id: String,
     pub sort_by: String, // "title" | "recent" | "most_played" | "status"
     pub card_size: String, // "compact" | "normal" | "large"
 }
@@ -90,6 +98,8 @@ impl Default for AppConfig {
             auto_scan_on_start: false,
             gamepad_enabled: true,
             gamepad_combo: default_gamepad_combo(),
+            discord_rpc_enabled: true,
+            discord_client_id: String::new(),
             sort_by: "title".to_string(),
             card_size: "normal".to_string(),
         }
